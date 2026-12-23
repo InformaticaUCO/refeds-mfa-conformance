@@ -25,7 +25,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
   - *Partly*: a message shows something, but not enough to decide in every case.
   - *No*: compliance and breach look the same to the SP.
 - **Applies to**: only in entries that depend on what the IdP offers.
-- **Precondition**: what must have happened before. An SP cannot check how the user authenticated, so it has to come from elsewhere.
+- **Precondition**: what must have happened before. An SP cannot check how the user authenticated, so it has to come from elsewhere. Requests use `Comparison` set to `exact`.
 - **Scope**: *In*; *Manual check* (binds the IdP or its deployer, not observable); or *Out*, with the reason. It follows the scope in the README.
 
 ## Summary
@@ -119,7 +119,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 > Independence means that access to one factor does not by itself grant access to or allow the replacement of the other factor.
 
 - **Section**: 3.2
-- **Level**: Declarative
+- **Level**: Declarative (illustrates R-3.2-b and R-3.2-c and adds no requirement; decision on [A-18](#a-18))
 - **Binds**: IdP
 - **Observable**: No. Same reason as R-3.2-b and R-3.2-c.
 - **Precondition**: None: not observable.
@@ -192,7 +192,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Section**: 4.1
 - **Level**: Declarative
 - **Binds**: Both
-- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion; in the request, in the same element of `<RequestedAuthnContext>`.
+- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion, as the exact identifier; in the request, in the same element of `<RequestedAuthnContext>`.
 - **Precondition**: The IdP signals General MFA in an assertion. When it has to is set by §4.2.2.
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
@@ -217,7 +217,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Section**: 4.1
 - **Level**: Declarative
 - **Binds**: Both
-- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion; in the request, in the same element of `<RequestedAuthnContext>`.
+- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion, as the exact identifier; in the request, in the same element of `<RequestedAuthnContext>`.
 - **Precondition**: The IdP signals Phishing-Resistant MFA in an assertion. When it has to is set by §4.2.2.
 - **Scope**: In
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
@@ -293,7 +293,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: MUST
 - **Binds**: IdP
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the General MFA identifier and no other.
-- **Precondition**: The SP requested only General MFA. The user completed General MFA without a phishing-resistant factor.
+- **Precondition**: The SP requested only General MFA. The user completed General MFA without a phishing-resistant factor. The second factor may have been enrolled for the first time during the request.
 - **Scope**: In
 - **Applies to**: IdPs that offer General MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-8](#a-8), [A-13](#a-13), [A-15](#a-15), [A-17](#a-17)
@@ -435,7 +435,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: Partly. `AuthnInstant` is visible. The time of each step is not: the SP knows only when it sent the request and got the response, by its own clock.
-- **Precondition**: The user completed at least one interactive step. The start of the IdP session and the time of each step are known.
+- **Precondition**: The user completed at least one interactive step. The start of the IdP session and the time of each step are known. If MFA is asserted, the first step contributed to it.
 - **Scope**: In
 - **Ambiguities**: [A-2](#a-2), [A-3](#a-3)
 
@@ -483,7 +483,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: Partly. Same limits as R-4.2.4-a.
-- **Precondition**: The IdP asserted either identifier. The start of the session, the time of each factor and which factors were required are known.
+- **Precondition**: The IdP asserted either identifier. The start of the session and the time of each factor are known. The first factor contributed to the asserted strength.
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-2](#a-2), [A-3](#a-3), [A-16](#a-16)
@@ -572,7 +572,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Section**: 4.2.6
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes. In `<samlp:Status>` and its `<StatusCode>`. The conventions themselves are in [SAMLCore], not in the profile.
+- **Observable**: Yes. In `<samlp:Status>` and its `<StatusCode>`. The conventions themselves are in [SAMLCore], not in the profile. Of the top-level code, only that it is not `Success` is checked.
 - **Precondition**: The IdP returned an error, whatever its cause.
 - **Scope**: In
 - **Ambiguities**: [A-11](#a-11)
@@ -644,7 +644,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 > Authentication time, as discussed in Section 4.2.4, is signalled by means of the AuthnInstant attribute in an \<AuthnStatement\> element.
 
 - **Section**: 4.3
-- **Level**: Declarative
+- **Level**: Declarative (binding; decision on [A-18](#a-18))
 - **Binds**: IdP
 - **Observable**: Yes. In `AuthnInstant`.
 - **Precondition**: The IdP returned an assertion that signals a time of authentication.
@@ -656,7 +656,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 > Forced authentication, as discussed in Section 4.2.5, is signalled by means of the ForceAuthn attribute in an \<AuthnRequest\> element.
 
 - **Section**: 4.3
-- **Level**: Declarative
+- **Level**: Declarative (binding; decision on [A-18](#a-18))
 - **Binds**: Both
 - **Observable**: Partly. The SP writes the attribute. That the IdP recognised it shows only through R-4.2.5-a.
 - **Precondition**: An IdP session exists. The SP sent a request with `ForceAuthn`.
@@ -668,7 +668,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 > IdPs and SPs are encouraged to use the *SAML V2.0 Metadata Deployment Profile for errorURL* **\[ErrorURL\]** to facilitate a better user experience.
 
 - **Section**: 4.3
-- **Level**: Declarative
+- **Level**: Declarative (a recommendation; decision on [A-18](#a-18))
 - **Binds**: Both
 - **Observable**: No. By its title it concerns metadata, which is not part of the request or the response.
 - **Precondition**: None: not observable.
@@ -682,8 +682,8 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Section**: 4.3
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes, for a failure to **satisfy**. In the `<StatusCode>` nested in the top-level `<StatusCode>`.
-- **Precondition**: The SP requested either identifier. The IdP understood it, could not satisfy it and returned an error.
+- **Observable**: Yes, for a failure to **satisfy**. In the `<StatusCode>` nested in the top-level `<StatusCode>`, which must not be `Success`.
+- **Precondition**: The SP requested either identifier. The IdP understood it, could not satisfy it and returned an error for that reason.
 - **Scope**: In
 - **Ambiguities**: [A-10](#a-10), [A-11](#a-11)
 
@@ -695,7 +695,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: MUST
 - **Binds**: IdP
 - **Observable**: Partly, for a failure to **understand**. The nested `<StatusCode>` is visible, but it is the same as for R-4.3-h, so the SP cannot tell the two causes apart.
-- **Precondition**: The SP requested an identifier that the IdP does not recognise, and the IdP returned an error.
+- **Precondition**: The SP requested an identifier that the IdP does not recognise, and the IdP returned an error for that reason.
 - **Scope**: In
 - **Ambiguities**: [A-10](#a-10), [A-11](#a-11), [A-19](#a-19)
 
@@ -752,7 +752,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 > Authentication time, as discussed in Section 4.2.4, is signalled by means of the auth_time claim.
 
 - **Section**: 4.4
-- **Level**: Declarative
+- **Level**: Declarative (binding; decision on [A-18](#a-18))
 - **Binds**: IdP
 - **Observable**: No. Not part of a SAML exchange.
 - **Precondition**: None: not observable.
@@ -763,7 +763,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 > Forced authentication, as discussed in Section 4.2.5, is signalled by means of the prompt and/or max_age request parameters
 
 - **Section**: 4.4
-- **Level**: Declarative
+- **Level**: Declarative (binding; decision on [A-18](#a-18))
 - **Binds**: Both
 - **Observable**: No. Not part of a SAML exchange.
 - **Precondition**: None: not observable.
@@ -856,6 +856,8 @@ The profile prevails over the guide. No other source is used.
 
 **Entries**: R-4.2.4-a, R-4.2.4.2-a, R-4.2.3.1-a
 
+**Decision** (2026-12-23): The time is that of the first user interaction that contributed to the asserted strength. A password at T0 and a second factor at T1 give T0 if the password is part of the asserted MFA. If the earlier step did not contribute, both values are accepted and the suite does not judge it. Source: the profile, §4.2.4.2; *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §2.3 and §5.
+
 ### A-3
 
 **Does forced authentication move the time of authentication?**
@@ -881,6 +883,8 @@ The profile prevails over the guide. No other source is used.
 **Consequence**: An IdP that ignores `ForceAuthn` either fails the profile or departs from a recommendation.
 
 **Entries**: R-4.2.3.2-a, R-4.2.5-a
+
+**Decision** (2026-12-23): Reading 2. Reusing the session despite forced authentication departs from a SHOULD (§4.2.5); it is not a breach. §4.2.3.2 does not give permission, but the only express rule for the case is a SHOULD. Source: the profile, §4.2.3.2 and §4.2.5.
 
 ### A-5
 
@@ -967,6 +971,8 @@ The profile prevails over the guide. No other source is used.
 
 **Entries**: R-4.2.6-c, R-4.3-h, R-4.3-i
 
+**Decision** (2026-12-23): Reading 1. In SAML, an error because the IdP cannot satisfy or understand a request for an identifier of the profile must carry `NoAuthnContext` at the second level. An error with another cause (for example, a passive request that would need interaction) is not judged by this rule. Source: the profile, §4.3; *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §4.
+
 ### A-11
 
 **Top-level status code of the error**
@@ -979,6 +985,8 @@ The profile prevails over the guide. No other source is used.
 **Consequence**: Decides whether another top-level code with a correct second-level code conforms.
 
 **Entries**: R-4.2.6-b, R-4.3-h, R-4.3-i
+
+**Decision** (2026-12-23): Reading 1. The profile fixes only the second-level code. The suite checks only that the top-level code is not `Success`. Source: the profile, §4.3.
 
 ### A-12
 
@@ -993,6 +1001,8 @@ The profile prevails over the guide. No other source is used.
 
 **Entries**: R-4.3-c, R-4.1-a, R-4.1-c
 
+**Decision** (2026-12-23): Reading 2. If the SP requested no context, the profile does not oblige the IdP to signal the MFA performed. Any value conforms, as long as the IdP does not assert an identifier that is not true. *Recommendation of the guide, not a requirement*: assert the strength actually achieved. Source: the profile, §4.2.2 and §4.3; *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §2.1 (table) and §3.3, case 1.
+
 ### A-13
 
 **Requests with several values, or with a Comparison other than exact**
@@ -1006,7 +1016,7 @@ The profile prevails over the guide. No other source is used.
 
 **Entries**: R-4.2.2.1-a, R-4.2.2.1-b, R-4.2.2.1-c, R-4.2.2.2-a, R-4.2.1-a, R-4.2.1-b, R-4.3-d
 
-**Decision** (2026-12-23): Several values only: if the request carries both identifiers, the IdP may satisfy either, and either response conforms if it is true. **Still open**: a Comparison other than exact. For now the suite sends only `exact`. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §3.2.
+**Decision** (2026-12-23): Several values: if the request carries both identifiers, the IdP may satisfy either, and either response conforms if it is true. Comparison other than exact: reading 1. The response is outside the profile, and the suite neither sends such a request nor judges it. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §3.2, for several values; the profile, §4.3, for Comparison.
 
 ### A-14
 
@@ -1052,6 +1062,8 @@ In §4.2.2.1, the bullet on Phishing-Resistant MFA says “only”. The bullet o
 
 **Entries**: R-3.4-a, R-3.5-c, R-4.2.4.1-a, R-4.2.4.2-a
 
+**Decision** (2026-12-23): Reading 1. The requirements of §3.3 are those of §4.2.4, each with its own level. The MUST of §4.2.4.1 is a condition; departing from a SHOULD on time does not make the identifier false. Source: the profile, §3.3 (refers to §4.2.4) and §2 (refers to RFC 2119 for the levels).
+
 ### A-17
 
 **Enrolling a factor with a single factor**
@@ -1065,6 +1077,8 @@ In §4.2.2.1, the bullet on Phishing-Resistant MFA says “only”. The bullet o
 
 **Entries**: R-3.2-a, R-3.2-c, R-4.2.2.1-a
 
+**Decision** (2026-12-23): Reading 1. A user who enrols their first additional factor during the request and uses it has completed General MFA: §3.2 allows that enrolment with a single factor, and the two factors used meet §3.1. “Initial” means the first enrolment; adding, replacing or recovering factors later requires independence. Source: the profile, §3.1 and §3.2.
+
 ### A-18
 
 **Strength of normative sentences without a keyword**
@@ -1077,6 +1091,8 @@ Sections 3 and 4 are normative, and §3 adds “unless noted otherwise”. Some 
 **Consequence**: “Disqualifies” is either a prohibition or part of a SHOULD. The examples in the §3.2 guidance are either forbidden cases or illustrations.
 
 **Entries**: R-3.2-e, R-4.2.4-b, R-4.3-e, R-4.3-f, R-4.3-g
+
+**Decision** (2026-12-23): Reading 2. A sentence without a keyword takes the level of the clause it explains, or has none. “Guidance” illustrates, and “are encouraged to” is a recommendation. Exception: “is signalled by means of” defines the binding and is binding. **Still open**: “disqualifies” (R-4.2.4-b). Source: the profile, §2 (levels as in RFC 2119).
 
 ### A-19
 
@@ -1106,6 +1122,8 @@ The response examples in Appendix A.1 have line breaks around the identifier, an
 
 **Entries**: R-4.1-a, R-4.1-c, R-4.2.4.1-a
 
+**Decision** (2026-12-23): Reading 1. The value is the exact identifier; the white space in the examples is layout. Source: the profile, Appendix A, which says that its examples are elided and not compliant.
+
 ### A-21
 
 **OpenID Connect: spelling of the error**
@@ -1119,6 +1137,8 @@ The response examples in Appendix A.1 have line breaks around the identifier, an
 
 **Entries**: R-4.4-g, R-4.4-h
 
+**Decision** (2026-12-23): Reading 1. §4.4, which is normative, prevails over the example. Still out of scope. Source: the profile, §4.4.
+
 ### A-22
 
 **OpenID Connect: is the RP bound to the claims parameter?**
@@ -1131,6 +1151,8 @@ The response examples in Appendix A.1 have line breaks around the identifier, an
 **Consequence**: Out of scope for the suite.
 
 **Entries**: R-4.4-b, R-4.4-d
+
+**Decision** (2026-12-23): Reading 1. On the `claims` parameter, the text binds only the OP. Still out of scope. Source: the profile, §4.4.
 
 ## Keyword check
 
