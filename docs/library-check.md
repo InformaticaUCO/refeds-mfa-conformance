@@ -49,6 +49,9 @@ It keeps white space around the class, and does not judge `AuthnInstant`, so a t
 
 ## How to use it
 
+The suite ended up verifying the signatures itself with `goxmldsig`, in one path for all the cases, and then passing the
+response through the library as a second check. It does not use the hook described here.
+
 - **Verified element.** Set `ServiceProvider.SignatureVerifier` to a type that implements `SignedElementVerifier`: it
   calls `Validate` and keeps the element returned, which is what the signature covers. Read the statements from there,
   never from the raw message. Discard it if the final error matches `ErrInvalidSignature`, because the library checks the
