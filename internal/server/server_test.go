@@ -428,7 +428,8 @@ func TestUnsignedIsFlaggedInTheReport(t *testing.T) {
 		c.signIn(c.idp, a.Exchanges[0])
 		c.json(http.MethodPost, "/api/exchanges/"+a.Exchanges[0].ID+"/answers", suite.Answers{Asked: []suite.Factor{suite.Password}, Completed: []suite.Factor{suite.Password}}, nil)
 		_, body, _ := c.do(http.MethodGet, "/report", "", "")
-		entries, _, _ := strings.Cut(body, "<h2>Scenarios</h2>")
+		_, entries, _ := strings.Cut(body, `id="requirements"`)
+		entries, _, _ = strings.Cut(entries, `id="scenarios"`)
 		if strings.Contains(entries, "(unsigned message)") == signed {
 			t.Errorf("signed %v: wrong flag in the table of requirements", signed)
 		}

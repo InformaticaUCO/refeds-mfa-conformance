@@ -19,6 +19,7 @@ type finding struct {
 	Rows      []row
 	Scenarios []string
 	Entries   []string
+	Told      []told // the entries in plain words
 	Verdicts  []suite.Verdict
 	Unsigned  bool
 }
@@ -36,6 +37,9 @@ type row struct {
 	x    *suite.Exchange
 	done []suite.Factor // in the session, with those of x
 }
+
+// Success says that the IdP answered so.
+func (w row) Success() bool { return !isError(w.x) }
 
 type value struct{ Name, Raw string }
 

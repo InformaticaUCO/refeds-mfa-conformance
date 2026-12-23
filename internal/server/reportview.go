@@ -28,13 +28,19 @@ var meanings = map[suite.Outcome]string{
 
 type reportView struct {
 	*suite.Report
-	Headline  headline
-	Groups    []group // without the manual entries, first what needs attention
-	Manual    group
-	Scenarios []scenarioResult
-	Stale     []string // scenarios whose attempt no longer counts
-	Version   string   // empty in a file, which follows no run
-	Policy    string
+	Headline     headline
+	Findings     []finding
+	Debatable    []string // scenarios that conform only under the reading A-1
+	Tasks        []task
+	Stuck        []entryView
+	Groups       []group // without the manual entries, first what needs attention
+	Manual       group
+	Requirements []entryView // of the groups
+	Scenarios    []scenarioWords
+	States       []tally  // of the scenarios
+	Stale        []string // scenarios whose attempt no longer counts
+	Version      string   // empty in a file, which follows no run
+	Policy       string
 }
 
 // headline sums up the run. Tone is the outcome that gives it colour and icon.
@@ -52,8 +58,36 @@ type group struct {
 
 type entryView struct {
 	suite.EntryReport
+	requirementText
 	Index int // in the profile
-	Open  bool
+	Told  []told
+}
+
+// Section of the profile.
+func (e entryView) Section() string {
+	s, _, _ := strings.Cut(strings.TrimPrefix(e.ID, "R-"), "-")
+	return s
+}
+
+// told is a verdict in plain words. Problem is the finding of a failure.
+type told struct {
+	suite.Verdict
+	Scene   string // title of the scenario
+	Says    string // of the requirement
+	Text    string
+	Problem *finding
+}
+
+// scenarioWords says what a scenario is for, what happened and how it ended.
+type scenarioWords struct {
+	scenarioResult
+	Tests  string
+	Do     string // the tester
+	Tone   suite.Outcome
+	Result string
+	Rows   []row
+	Told   []told
+	Why    []advice
 }
 
 type tally struct {
@@ -67,30 +101,154 @@ type scenarioResult struct {
 }
 
 func newReportView(r *suite.Report) *reportView {
-	v := &reportView{Report: r, Headline: newHeadline(r), Policy: inMeta(savedCSP)}
+	v := &reportView{Report: r, Findings: newFindings(r), Policy: inMeta(savedCSP)}
+	tell := v.teller()
+	view := func(i int, e suite.EntryReport) entryView {
+		out := entryView{EntryReport: e, requirementText: requirementTexts[e.ID], Index: i}
+		if out.Says == "" {
+			out.Says = e.Text
+		}
+		for _, d := range worstFirst(e.Verdicts) {
+			out.Told = append(out.Told, tell(d))
+		}
+		return out
+	}
 	for _, o := range severity {
 		g := group{Outcome: o, Meaning: meanings[o]}
 		for i, e := range r.Entries {
-			if e.Outcome != o {
-				continue
+			if e.Outcome == o {
+				g.Entries = append(g.Entries, view(i, e))
 			}
-			e.Verdicts = worstFirst(e.Verdicts)
-			g.Entries = append(g.Entries, entryView{EntryReport: e, Index: i, Open: o == suite.NotMet || o == suite.Departs})
 		}
 		switch {
 		case o == suite.Manual:
 			v.Manual = g
 		case len(g.Entries) > 0:
 			v.Groups = append(v.Groups, g)
+			v.Requirements = append(v.Requirements, g.Entries...)
 		}
 	}
+	tones := map[suite.Outcome]int{}
 	for _, s := range r.Scenarios {
-		v.Scenarios = append(v.Scenarios, newScenarioResult(s))
+		w := newScenarioWords(r, s, tell)
+		v.Scenarios = append(v.Scenarios, w)
+		tones[w.Tone]++
 		if s.Stale {
 			v.Stale = append(v.Stale, s.ID)
 		}
+		if slices.ContainsFunc(s.Verdicts, func(d suite.Verdict) bool { return d.Outcome == suite.Permissive }) {
+			v.Debatable = append(v.Debatable, s.ID)
+		}
 	}
+	for _, o := range severity {
+		if tones[o] > 0 {
+			v.States = append(v.States, tally{o, tones[o]})
+		}
+	}
+	var stuck []suite.EntryReport
+	v.Tasks, stuck = newTasks(r)
+	for _, e := range stuck {
+		v.Stuck = append(v.Stuck, view(0, e))
+	}
+	for i := range v.Findings {
+		f := &v.Findings[i]
+		for _, e := range f.Entries {
+			f.Told = append(f.Told, tell(suite.Verdict{Entry: e}))
+		}
+	}
+	v.Headline = v.newHeadline()
 	return v
+}
+
+// teller explains a verdict, with its finding if it is a failure.
+func (v *reportView) teller() func(suite.Verdict) told {
+	problem := map[suite.Verdict]*finding{}
+	for i := range v.Findings {
+		for _, d := range v.Findings[i].Verdicts {
+			problem[d] = &v.Findings[i]
+		}
+	}
+	titles, says := map[string]string{}, map[string]string{}
+	for _, s := range v.Report.Scenarios {
+		titles[s.ID] = s.Title
+	}
+	for _, e := range v.Entries {
+		says[e.ID] = cmp.Or(requirementTexts[e.ID].Says, e.Text)
+	}
+	return func(d suite.Verdict) told {
+		t := told{Verdict: d, Scene: titles[d.Scenario], Says: says[d.Entry], Problem: problem[d]}
+		if d.Outcome == suite.NotJudged {
+			t.Text = adviceFor(d.Reason).Why
+		} else if t.Problem == nil {
+			t.Text = explain(d)
+		}
+		return t
+	}
+}
+
+func newScenarioWords(r *suite.Report, s suite.ScenarioReport, tell func(suite.Verdict) told) scenarioWords {
+	w := scenarioWords{scenarioResult: newScenarioResult(s), Tests: scenarioTexts[s.ID]}
+	if sc := suite.Find(s.ID); sc != nil {
+		sc, _ = sc.For(r.Declarations)
+		w.Do = sc.Browser
+	}
+	var problems []string
+	for _, d := range w.Verdicts {
+		t := tell(d)
+		w.Told = append(w.Told, t)
+		if t.Problem != nil && !slices.Contains(problems, t.Problem.ID) {
+			problems = append(problems, t.Problem.ID)
+		}
+	}
+	for _, why := range s.NotJudged {
+		a := adviceFor(why)
+		if a.Action == declare {
+			a, _ = due(s)
+		}
+		w.Why = append(w.Why, a)
+	}
+	for _, e := range session(s, 0) {
+		if !e.x.Sent.IsZero() {
+			w.Rows = append(w.Rows, newRow(e))
+		}
+	}
+	w.Tone, w.Result = resultOf(s, len(problems))
+	return w
+}
+
+// resultOf sums up a scenario. What is still due shows, also next to a problem.
+func resultOf(s suite.ScenarioReport, problems int) (suite.Outcome, string) {
+	has := func(o suite.Outcome) bool {
+		return slices.ContainsFunc(s.Verdicts, func(d suite.Verdict) bool { return d.Outcome == o })
+	}
+	next, pending := due(s)
+	left := map[action]string{finish: "not finished", doAgain: "to be repeated", runFirst: "not run"}[next.Action]
+	switch {
+	case s.Stale && len(s.Missing) > 0:
+		return suite.NotJudged, "Its attempt no longer counts: it needs " + strings.Join(s.Missing, ", ")
+	case s.Stale:
+		return suite.NotJudged, "Its attempt no longer counts: repeat it"
+	case len(s.Missing) > 0:
+		return suite.NotApplicable, "Not available: it needs " + strings.Join(s.Missing, ", ")
+	case problems > 0:
+		words, tone := plural(problems, "problem", "problems"), suite.Departs
+		if has(suite.NotMet) {
+			tone = suite.NotMet
+		}
+		if pending {
+			words += ", and " + left
+		}
+		return tone, words
+	case pending:
+		return suite.NotJudged, capital(left)
+	case has(suite.Permissive):
+		return suite.Permissive, "Accepted, but debatable"
+	case has(suite.Met):
+		return suite.Met, "No breach found"
+	case has(suite.Recorded):
+		return suite.Recorded, "Recorded"
+	}
+	return suite.NotJudged, "Nothing could be judged"
 }
 
 func newScenarioResult(s suite.ScenarioReport) scenarioResult {
@@ -117,16 +275,6 @@ func tallies(s suite.ScenarioReport) (out []tally) {
 	return out
 }
 
-// Bar has the groups that are a result: not what is not applicable.
-func (v *reportView) Bar() (out []group) {
-	for _, g := range v.Groups {
-		if g.Outcome != suite.NotApplicable {
-			out = append(out, g)
-		}
-	}
-	return out
-}
-
 // Counts has every group, the manual one last.
 func (v *reportView) Counts() []group {
 	if len(v.Manual.Entries) == 0 {
@@ -142,53 +290,68 @@ func plural(n int, one, many string) string {
 	return fmt.Sprintf("%d %s", n, many)
 }
 
-func newHeadline(r *suite.Report) headline {
+func (v *reportView) newHeadline() headline {
 	count := map[suite.Outcome]int{}
 	unsigned := 0
-	for _, e := range r.Entries {
+	for _, e := range v.Entries {
 		count[e.Outcome]++
-		if slices.ContainsFunc(e.Verdicts, func(v suite.Verdict) bool { return v.Unsigned }) {
+		if slices.ContainsFunc(e.Verdicts, func(d suite.Verdict) bool { return d.Unsigned }) {
 			unsigned++
 		}
 	}
-	total := len(r.Entries) - count[suite.Manual] - count[suite.NotApplicable]
-	pending := count[suite.NotJudged]
-	is := "are"
-	if pending == 1 {
-		is = "is"
+	breaches, departures := 0, 0
+	for _, f := range v.Findings {
+		if f.Outcome == suite.NotMet {
+			breaches++
+		} else {
+			departures++
+		}
 	}
-	left := fmt.Sprintf("%d of %s %s not judged", pending, plural(total, "requirement", "requirements"), is)
+	due := 0
+	for _, t := range v.Tasks {
+		if t.Action != declare {
+			due += len(t.Items)
+		}
+	}
+	total := len(v.Entries) - count[suite.Manual] - count[suite.NotApplicable]
+	pending := count[suite.NotJudged]
+	left := fmt.Sprintf("%d of %s without a result", pending, plural(total, "requirement", "requirements"))
+	toDo := plural(due, "scenario is", "scenarios are") + " still to be done"
 
 	var h headline
 	switch {
 	case count[suite.NotMet] > 0:
-		h.Tone, h.Title = suite.NotMet, plural(count[suite.NotMet], "requirement is not met", "requirements are not met")
+		h.Tone, h.Title = suite.NotMet, plural(breaches, "breach", "breaches")+" of the profile found"
+		h.Details = append(h.Details, plural(count[suite.NotMet], "requirement is", "requirements are")+" not met.")
 	case count[suite.Departs] > 0:
-		h.Tone, h.Title = suite.Departs, plural(count[suite.Departs], "recommendation is not followed", "recommendations are not followed")
+		h.Tone, h.Title = suite.Departs, plural(departures, "departure", "departures")+" from the recommendations of the profile"
 		h.Details = append(h.Details, "No breach of a requirement was found in what was judged.")
 	case pending == total:
-		h.Tone, h.Title = suite.NotJudged, "Nothing is judged"
+		h.Tone, h.Title = suite.NotJudged, "Nothing is judged yet"
 	case pending > 0:
 		h.Tone, h.Title = suite.NotJudged, "Incomplete: "+left
 		h.Details = append(h.Details, "No breach found in what was judged.")
-	case len(r.Warnings) > 0:
+	case due > 0 || len(v.Stale) > 0:
+		h.Tone, h.Title = suite.NotJudged, "Incomplete: "+toDo
+		if due == 0 {
+			h.Title = "Incomplete: an attempt no longer counts"
+		}
+		h.Details = append(h.Details, "Every requirement has a result, and no breach was found in what was judged.")
+	case len(v.Warnings) > 0:
 		h.Tone, h.Title = suite.Departs, "No breach found, but the declarations do not match the answers"
 	case count[suite.Permissive] > 0:
-		h.Tone, h.Title = suite.Permissive, "No breach found, under the permissive reading of A-1"
+		h.Tone, h.Title = suite.Permissive, "No breach found, but one point is debatable"
 	default:
 		h.Tone, h.Title = suite.Met, "No breach found in what was judged"
 	}
-	if n := count[suite.Departs]; n > 0 && h.Tone == suite.NotMet {
-		h.Details = append(h.Details, plural(n, "recommendation is not followed.", "recommendations are not followed."))
+	if departures > 0 && h.Tone == suite.NotMet {
+		h.Details = append(h.Details, plural(departures, "more problem departs", "more problems depart")+" from a recommendation, not a requirement.")
 	}
 	if pending > 0 && h.Tone != suite.NotJudged {
-		h.Details = append(h.Details, left+".")
-	}
-	if n := count[suite.Permissive]; n > 0 {
-		h.Details = append(h.Details, plural(n, "requirement conforms", "requirements conform")+" only under the permissive reading of A-1.")
+		h.Details = append(h.Details, "Incomplete: "+left+".")
 	}
 	if unsigned > 0 {
-		h.Details = append(h.Details, plural(unsigned, "result rests on an unsigned message: nothing proves that the IdP sent it.", "results rest on unsigned messages: nothing proves that the IdP sent them."))
+		h.Details = append(h.Details, plural(unsigned, "result rests", "results rest")+" on an unsigned message: nothing proves that the IdP sent it.")
 	}
 	if n := count[suite.Manual]; n > 0 {
 		h.Details = append(h.Details, plural(n, "manual check is", "manual checks are")+" left to you.")
