@@ -46,6 +46,7 @@ type Config struct {
 
 	Base      *url.URL      `json:"-"`
 	Allowance time.Duration `json:"-"`
+	RunsDir   string        `json:"-"` // of the saved reports, beside the file
 }
 
 // Load reads and checks the file, and makes its paths absolute.
@@ -76,6 +77,7 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("clock_tolerance: %q is not a duration such as \"60s\"", c.Tolerance)
 	}
 	dir := filepath.Dir(path)
+	c.RunsDir = within(dir, "runs")
 	for _, p := range []*string{&c.KeyFile, &c.CertFile, &c.ReportDir} {
 		*p = within(dir, *p)
 	}

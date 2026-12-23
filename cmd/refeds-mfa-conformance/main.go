@@ -88,7 +88,7 @@ func printMetadata(ctx context.Context, path string, w io.Writer) (int, error) {
 	return exitOK, nil
 }
 
-// serve runs until ctx is done, and then writes the report.
+// serve runs until ctx is done, and then writes the report that is open, if any.
 func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 	c, err := config.Load(path)
 	if err != nil {
@@ -112,7 +112,7 @@ func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 	if err != nil {
 		return exitError, err
 	}
-	r := run.New(suite.Settings{Declarations: c.Declarations, Tolerance: c.Allowance}, s, idp.EntityID, time.Now)
+	reports := run.NewReports(c.RunsDir, suite.Settings{Declarations: c.Declarations, Tolerance: c.Allowance}, s, idp.EntityID, time.Now)
 
 	save := func(rep *suite.Report) ([]string, error) { return write(c.ReportDir, rep) }
 
@@ -121,7 +121,7 @@ func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 	if err != nil {
 		return exitError, err
 	}
-	srv := &http.Server{Handler: server.New(r, s, c.Base, c.Listen, save), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second}
+	srv := &http.Server{Handler: server.New(reports, s, c.Base, c.Listen, save), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(l) }()
 	log.Printf("IdP %s. Open %s and register the SP with %s", idp.EntityID, c.Base, c.Base.JoinPath("saml", "metadata"))
@@ -134,6 +134,14 @@ func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 		defer cancel()
 		_ = srv.Shutdown(wait)
 	}
+	r, open := reports.Current()
+	if !open { // an empty report would replace the last one
+		if serveErr != nil {
+			return exitError, serveErr
+		}
+		log.Print("no report was open, so none was written")
+		return exitOK, nil
+	}
 	rep := r.Report()
 	paths, err := save(rep)
 	if err := errors.Join(serveErr, err); err != nil {
@@ -141,6 +149,7 @@ func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 	}
 	log.Printf("report in %s: %d not met, %d depart from a recommendation, %d not judged", strings.Join(paths, " and "),
 		rep.Summary[suite.NotMet], rep.Summary[suite.Departs], rep.Summary[suite.NotJudged])
+	log.Printf("to go on with it, start the suite again and continue %s", r.ID())
 	if rep.HasNotMet {
 		return exitNotMet, nil
 	}
