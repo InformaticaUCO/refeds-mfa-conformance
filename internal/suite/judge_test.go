@@ -663,6 +663,51 @@ func TestSeveralStatements(t *testing.T) {
 	}
 }
 
+// A right time in one statement does not excuse a wrong one in another.
+func TestEveryStatementHasItsTimeChecked(t *testing.T) {
+	const old = -time.Hour
+	both := func(n int, a, b time.Duration, id string) *Observation {
+		o := assertion(at(n, a), id)
+		o.Statements = append(o.Statements, assertion(at(n, b), id).Statements...)
+		return o
+	}
+	single := turn{pw, pw, assertion(at(0, 5*time.Second), passOnly), 0, 0}
+	five := 5 * time.Minute
+	for name, tt := range map[string]struct {
+		id    string
+		first []turn
+		last  turn // without the response
+		good  time.Duration
+		ref   string
+		n     int
+		bad   Outcome
+	}{
+		"S-03": {"S-03", nil, turn{asked: gen, done: gen}, 5 * time.Second, GeneralID, 0, Departs},
+		"S-08": {"S-08", nil, turn{asked: res, done: res}, 5 * time.Second, PHRID, 0, Departs},
+		"S-09": {"S-09", nil, turn{asked: gen, done: gen, last: five}, 0, GeneralID, 0, Departs},
+		"S-10": {"S-10", []turn{single}, turn{asked: secondF, done: secondF}, -10 * time.Minute, GeneralID, 1, Departs},
+		"S-18": {"S-18", []turn{single}, turn{asked: nothing}, -10 * time.Minute, GeneralID, 1, Recorded},
+	} {
+		play := func(a, b time.Duration) Outcome {
+			last := tt.last
+			last.o = both(tt.n, a, b, tt.ref)
+			return outcome(play(t, tt.id, append(slices.Clone(tt.first), last)...), "R-4.2.4-a")
+		}
+		if o := play(tt.good, tt.good); o != Met {
+			t.Errorf("%s: both right: %s", name, o)
+		}
+		for _, o := range []Outcome{play(tt.good, tt.good+old), play(tt.good+old, tt.good)} {
+			if o != tt.bad {
+				t.Errorf("%s: one is old: %s", name, o)
+			}
+		}
+	}
+	late := turn{nothing, nil, both(1, -10*time.Minute, 0, GeneralID), 0, 0}
+	if r := play(t, "S-18", single, late); outcome(r, "R-4.2.4-b") != Departs {
+		t.Errorf("S-18, one from the second exchange: %+v", r.Verdicts)
+	}
+}
+
 func TestTimesThatCannotBeCompared(t *testing.T) {
 	good, bad := assertion(at(0, 5*time.Second), GeneralID), assertion(at(0, 5*time.Second), GeneralID)
 	bad.Statements[0].Instant = nil

@@ -234,6 +234,24 @@ func (x *exchange) latest(ids ...string) (t time.Time, ok bool) {
 	return t, ok
 }
 
+// times are the valid AuthnInstant of the statements with id.
+func (x *exchange) times(id string) (ts []time.Time) {
+	for _, s := range x.marked(id) {
+		if s.Instant != nil {
+			ts = append(ts, *s.Instant)
+		}
+	}
+	return ts
+}
+
+// firstWrong returns the first time that is not right, or else any of them.
+func firstWrong(ts []time.Time, right func(time.Time) bool) (t time.Time, ok bool) {
+	if i := slices.IndexFunc(ts, func(t time.Time) bool { return !right(t) }); i >= 0 {
+		return ts[i], false
+	}
+	return ts[0], true
+}
+
 // clockGap is how far the clock of the IdP is ahead of ours, judging by the IssueInstant.
 func (x *exchange) clockGap() time.Duration {
 	if x.Response == nil || x.Response.IssueInstant.IsZero() {
@@ -477,8 +495,9 @@ func (j *judge) time(ok bool, good, bad string, entries ...string) {
 
 // ownTime checks that AuthnInstant belongs to its only exchange.
 func (j *judge) ownTime(x *exchange, id string) {
-	if t, ok := x.latest(id); ok && j.clocksAgree(x) {
-		j.time(j.belongs(t, x), "AuthnInstant belongs to the exchange",
+	if ts := x.times(id); len(ts) > 0 && j.clocksAgree(x) {
+		t, ok := firstWrong(ts, func(t time.Time) bool { return j.belongs(t, x) })
+		j.time(ok, "AuthnInstant belongs to the exchange",
 			"AuthnInstant "+stamp(t)+" is outside the exchange, and there was no other step", "R-4.2.4-a", "R-4.2.4.2-a")
 	}
 }
@@ -555,17 +574,18 @@ func judgeS09(j *judge) {
 		j.pend("the tester did not wait " + j.cfg.Wait().String() + " between factors: repeat the scenario, enter the password at once and wait after it")
 		return
 	}
-	t, ok := x.latest(GeneralID)
-	if !ok || !j.clocksAgree(x) {
+	ts := x.times(GeneralID)
+	if len(ts) == 0 || !j.clocksAgree(x) {
 		return
 	}
+	isLate := func(t time.Time) bool { return t.After(x.Received.Add(j.cfg.Tolerance - j.cfg.Wait())) }
+	t, ok := firstWrong(ts, func(t time.Time) bool { return !isLate(t) && !t.Before(x.Sent.Add(-j.cfg.Tolerance)) })
 	bad := "AuthnInstant " + stamp(t) + " is before the exchange, so it is not the time of the first factor"
-	late := t.After(x.Received.Add(j.cfg.Tolerance - j.cfg.Wait()))
-	if late {
+	if isLate(t) {
 		bad = "AuthnInstant " + stamp(t) + " is that of the second factor, unless the pause was before the password: " +
 			"if so, repeat the scenario, enter the password at once and wait after it"
 	}
-	j.time(!late && !t.Before(x.Sent.Add(-j.cfg.Tolerance)), "AuthnInstant is the time of the first factor", bad, "R-4.2.4-a", "R-4.2.4.2-a")
+	j.time(ok, "AuthnInstant is the time of the first factor", bad, "R-4.2.4-a", "R-4.2.4.2-a")
 }
 
 func judgeS10(j *judge) {
@@ -585,16 +605,17 @@ func judgeS10(j *judge) {
 	if !j.want(1, exactly(generalMFA)) {
 		return
 	}
-	t, ok := x2.latest(GeneralID)
-	if !ok {
+	ts := x2.times(GeneralID)
+	if len(ts) == 0 {
 		return
 	}
+	t, ok := firstWrong(ts, func(t time.Time) bool { return j.belongs(t, x1) })
 	if x2.asked(Password) {
 		j.recorded("S-10", "all the factors were asked for again; "+j.which(t, x1, x2), "R-4.2.4-a", "R-4.2.4.2-a")
 		return
 	}
 	if j.clocksAgree(x2) {
-		j.time(j.belongs(t, x1), "AuthnInstant is the time of the password",
+		j.time(ok, "AuthnInstant is the time of the password",
 			"AuthnInstant "+stamp(t)+" is not the time of the password, the first factor of the session", "R-4.2.4-a", "R-4.2.4.2-a")
 	}
 }
@@ -728,14 +749,18 @@ func judgeS18(j *judge) {
 		return
 	}
 	j.add(Permissive, "S-18", "second factor skipped on a remembered device", []string{"R-4.2.2.1-a", "R-4.2.2.3-a"})
-	t, ok := x2.latest(GeneralID)
-	if !ok || !j.clocksAgree(x2) {
+	ts := x2.times(GeneralID)
+	if len(ts) == 0 || !j.clocksAgree(x2) {
 		return
+	}
+	t, first := firstWrong(ts, func(t time.Time) bool { return j.belongs(t, x1) })
+	if s, none := firstWrong(ts, func(t time.Time) bool { return !j.belongs(t, x2) }); !none {
+		t = s // the worst of them
 	}
 	switch which := j.which(t, x1, x2); {
 	case !x2.askedNothing():
 		j.pend("the password was asked for again: both times are accepted")
-	case j.belongs(t, x1):
+	case first:
 		j.met("S-18", which, "R-4.2.4-b", "R-4.2.4-a")
 	case j.belongs(t, x2):
 		j.fail("S-18", which+", in which there was no interaction", "R-4.2.4-b", "R-4.2.4-a")

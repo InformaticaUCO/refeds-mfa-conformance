@@ -136,6 +136,7 @@ How it is used:
 - **Wait** (*W*) is twice the tolerance plus 10 s: 130 s by default.
 - *Sent* and *received* are when the SP sent the request and got the response, by its own clock.
 - A time **belongs to** an exchange if it is between *sent* − tolerance and *received* + tolerance.
+- If a response has several statements with the identifier, the time of every one has to be right.
 - Two `AuthnInstant` values from the same IdP are compared without the tolerance, only with 1 s for rounding.
 - The suite estimates the difference between clocks from the `IssueInstant` of each response. If it exceeds the
   tolerance, checks against the clock of the SP are not judged, and the report asks to synchronise or raise the value.
