@@ -378,6 +378,15 @@ func (v *reportView) newHeadline() headline {
 	if unsigned > 0 {
 		h.Details = append(h.Details, plural(unsigned, "result rests", "results rest")+" on an unsigned message: nothing proves that the IdP sent it.")
 	}
+	var leftOut []string
+	for _, s := range v.Report.Scenarios {
+		if len(s.LeftOut) > 0 {
+			leftOut = append(leftOut, s.ID)
+		}
+	}
+	if len(leftOut) > 0 {
+		h.Details = append(h.Details, "An attempt that no longer counts had a breach: "+strings.Join(leftOut, ", ")+".")
+	}
 	if n := count[suite.Manual]; n > 0 {
 		h.Details = append(h.Details, plural(n, "manual check is", "manual checks are")+" left to you.")
 	}

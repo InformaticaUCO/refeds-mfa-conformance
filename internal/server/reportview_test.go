@@ -210,6 +210,45 @@ func TestScenarioInWords(t *testing.T) {
 	}
 }
 
+func TestManualChecksThatDoNotApply(t *testing.T) {
+	r := judged(suite.Declarations{General: true, UserG: true})
+	v := newReportView(r)
+	var manual []string
+	for _, e := range v.Manual.Entries {
+		manual = append(manual, e.ID)
+	}
+	if len(manual) != 11 || slices.Contains(manual, "R-3.5-a") || !strings.Contains(strings.Join(v.Headline.Details, " "), "11 manual checks") {
+		t.Errorf("%q, %q", manual, v.Headline.Details)
+	}
+	for _, id := range []string{"R-3.5-a", "R-3.5-b", "R-3.5-c", "R-4.1-d"} {
+		if !slices.ContainsFunc(v.Requirements, func(e entryView) bool { return e.ID == id && e.Outcome == suite.NotApplicable && e.Says != "" }) {
+			t.Errorf("%s is not among the requirements", id)
+		}
+	}
+	if page := rendered(t, r); !strings.Contains(page, `Manual checks <small>11</small>`) || !strings.Contains(page, `Requirements <small>33</small>`) {
+		t.Error("the tabs have other counts")
+	}
+}
+
+func TestBreachLeftOutIsInTheSummary(t *testing.T) {
+	r := judged(suite.Declarations{General: true, UserG: true}, played("S-08", turn{res, res, asserts(began(0), passwordClass)}))
+	v := newReportView(r)
+	if !strings.Contains(strings.Join(v.Headline.Details, " "), "An attempt that no longer counts had a breach: S-08.") {
+		t.Errorf("%+v", v.Headline)
+	}
+	summary, _, _ := strings.Cut(rendered(t, r), `<section data-panel id="requirements"`)
+	if !strings.Contains(summary, "“not met” in R-4.2.2.2-a") {
+		t.Error("the warning is not in the summary")
+	}
+	if s := scenarioIn(r, "S-08"); !slices.Equal(s.LeftOut, []string{"R-4.2.2.2-a"}) || len(s.Verdicts) > 0 {
+		t.Errorf("%+v", s)
+	}
+}
+
+func scenarioIn(r *suite.Report, id string) suite.ScenarioReport {
+	return r.Scenarios[slices.IndexFunc(r.Scenarios, func(s suite.ScenarioReport) bool { return s.ID == id })]
+}
+
 func TestTimeline(t *testing.T) {
 	sent := time.Date(2026, 1, 2, 10, 0, 0, 400e6, time.UTC)
 	at := func(d time.Duration) *time.Time { i := sent.Truncate(time.Second).Add(d); return &i }

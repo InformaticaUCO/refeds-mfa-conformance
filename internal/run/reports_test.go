@@ -156,7 +156,18 @@ func TestEarlyAnswersInASavedReport(t *testing.T) {
 	if s := scenario(r.Report(), "S-03"); saved.Done != 0 || len(s.Verdicts) > 0 || len(s.NotJudged) != 1 || !strings.Contains(s.NotJudged[0], "confirm or correct") {
 		t.Errorf("done %d, %+v", saved.Done, s)
 	}
-	if err := r.Answer(id, suite.Answers{Asked: login.Asked, Completed: login.Completed, StillTrying: &yes}); err != nil {
+	// A form from before the response, sent after it: whatever it says of Q-2, nobody has confirmed it.
+	no := false
+	for _, late := range []suite.Answers{{StillTrying: &yes}, {StillTrying: &no, WayOut: &no}, {WayOut: &no}} {
+		late.Asked, late.Completed = []suite.Factor{suite.Password}, []suite.Factor{suite.Password}
+		if err := r.Answer(id, late); err != nil {
+			t.Fatal(err)
+		}
+		if s := scenario(r.Report(), "S-03"); only(t, rs).Done != 0 || len(s.Verdicts) > 0 || !strings.Contains(strings.Join(s.NotJudged, " "), "confirm or correct") {
+			t.Errorf("late answers were taken as final: %+v", s)
+		}
+	}
+	if err := r.Answer(id, suite.Answers{Asked: login.Asked, Completed: login.Completed}); err != nil {
 		t.Fatal(err)
 	}
 	if s := scenario(r.Report(), "S-03"); only(t, rs).Done != 1 || outcomes(s)["R-4.2.2.1-a"] != suite.Met || len(s.NotJudged) > 0 {

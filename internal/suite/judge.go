@@ -33,13 +33,8 @@ func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 	j := &judge{sc: s, cfg: c}
 	ready, known := true, true // known: the strength performed in the session follows from the answers
 	var done []Factor
-	for i := range s.Steps {
-		if i >= len(exchanges) {
-			ready = false
-			j.pend("not run")
-			break
-		}
-		x := &exchange{Exchange: exchanges[i], step: s.Steps[i]}
+	for i, given := range exchanges[:min(len(exchanges), len(s.Steps))] {
+		x := newExchange(given)
 		earlier := done
 		if x.Answers != nil {
 			done = slices.Concat(done, x.Answers.Completed)
@@ -52,7 +47,7 @@ func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 		}
 		j.x, j.src = append(j.x, x), x
 		j.notes(x, i+1)
-		if why := x.notFollowed(i, earlier); why != "" {
+		if why := x.notFollowed(s, i, earlier); why != "" {
 			ready, known = false, false
 			j.pend(fmt.Sprintf("exchange %d: %s", i+1, why))
 		}
@@ -66,6 +61,10 @@ func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 			j.answer(x, i)
 		}
 	}
+	if len(exchanges) < len(s.Steps) {
+		ready = false
+		j.pend("not run")
+	}
 	if ready {
 		s.judge(j)
 	}
@@ -73,9 +72,20 @@ func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 }
 
 // notFollowed says why the answers do not tell the strength performed, if they do not.
-func (x *exchange) notFollowed(i int, earlier []Factor) string {
+func (x *exchange) notFollowed(s *Scenario, i int, earlier []Factor) string {
+	if x.Restarted && !x.askedAgain(earlier) {
+		return "it was restarted, and the IdP did not ask again for every factor, so what was completed in the lost login may still count: " + s.again()
+	}
 	if i == 0 && x.askedNothing() && x.isSuccess() && x.Response.Assertions > 0 {
 		return "the IdP answered without asking for anything, so there was a session already: the precondition did not hold"
+	}
+	if i == 0 && x.secondAlone() && x.isSuccess() && (x.Request == None && x.Response.Assertions > 0 || slices.ContainsFunc([]string{GeneralID, PHRID}, x.answers)) {
+		return "only a second factor was completed, without a password: either there was a session already, or that authenticator does both factors. " +
+			"To tell, " + s.again() + "; if the IdP still asks for no password, use a user with two separate factors"
+	}
+	if _, sure := x.Answers.AskedBeyond(SecondFactor, PHRFactor); s.ID == "S-18" && i == 1 && !sure {
+		return "the answers do not tell whether a second factor was asked for after the password. Correct them: " +
+			"if it was, take away the choice; if all were alternatives to the password, leave only one of them as asked for"
 	}
 	// A factor of the session that the IdP asked for again and did not get no longer counts for sure.
 	sure := slices.DeleteFunc(slices.Clone(earlier), func(f Factor) bool { return x.asked(f) })
@@ -84,6 +94,38 @@ func (x *exchange) notFollowed(i int, earlier []Factor) string {
 		return "the tester was asked again for a factor of the session and did not complete it"
 	}
 	return ""
+}
+
+// secondAlone says that a second factor was completed and the password not even refused.
+func (x *exchange) secondAlone() bool {
+	return x.performed == single && slices.Contains(x.Answers.Completed, SecondFactor) && (x.Answers.Choice || !x.asked(Password))
+}
+
+// answers says that id was requested and asserted.
+func (x *exchange) answers(id string) bool {
+	return slices.Contains(x.Request.Contexts(), id) && x.has(id)
+}
+
+// askedAgain says that nothing completed in a lost login can change the result: the IdP asked anew for all that the session lacked.
+func (x *exchange) askedAgain(earlier []Factor) bool {
+	has := func(f Factor) bool { return x.asked(f) || slices.Contains(earlier, f) }
+	switch {
+	case x.askedNothing(), len(earlier) == 0 && !x.asked(Password):
+		return false
+	case x.Request == PHR:
+		return has(PHRFactor)
+	case x.Request == General, x.Request == GeneralPHR:
+		return has(SecondFactor) || has(PHRFactor)
+	}
+	return true
+}
+
+// again says how to repeat the scenario.
+func (s *Scenario) again() string {
+	if strings.Contains(s.Preconditions, "fresh") {
+		return "start the scenario again with a fresh browser"
+	}
+	return "start the scenario again, with a remembered device and no session"
 }
 
 // partlyForced says that a forced authentication ended in an error without all the factors of the strength requested.
@@ -106,9 +148,14 @@ func performed(done []Factor) strength {
 // exchange is an Exchange ready to judge.
 type exchange struct {
 	*Exchange
-	step      Step
 	performed strength // by this exchange and the earlier ones of the session
 	known     bool     // performed is certain
+	refused   string   // why the message before giving up was refused
+}
+
+func newExchange(x *Exchange) *exchange {
+	y, refused := x.Effective()
+	return &exchange{Exchange: y, refused: refused}
 }
 
 func (x *exchange) unready() string {
@@ -182,6 +229,24 @@ func (x *exchange) latest(ids ...string) (t time.Time, ok bool) {
 	return t, ok
 }
 
+// times are the valid AuthnInstant of the statements with id.
+func (x *exchange) times(id string) (ts []time.Time) {
+	for _, s := range x.marked(id) {
+		if s.Instant != nil {
+			ts = append(ts, *s.Instant)
+		}
+	}
+	return ts
+}
+
+// firstWrong returns the first time that is not right, or else any of them.
+func firstWrong(ts []time.Time, right func(time.Time) bool) (t time.Time, ok bool) {
+	if i := slices.IndexFunc(ts, func(t time.Time) bool { return !right(t) }); i >= 0 {
+		return ts[i], false
+	}
+	return ts[0], true
+}
+
 // clockGap is how far the clock of the IdP is ahead of ours, judging by the IssueInstant.
 func (x *exchange) clockGap() time.Duration {
 	if x.Response == nil || x.Response.IssueInstant.IsZero() {
@@ -246,6 +311,9 @@ func (j *judge) notes(x *exchange, n int) {
 	}
 	if x.Response == nil {
 		j.note("Exchange %d: no response; the user had no way forward or back.", n)
+		if x.refused != "" {
+			j.note("Exchange %d: a message was refused before that: %s.", n, x.refused)
+		}
 		return
 	}
 	for _, s := range x.Response.Notes {
@@ -342,7 +410,7 @@ func (r Request) reachedBy(s strength) bool {
 // answer applies X-1 to X-5.
 func (j *judge) answer(x *exchange, i int) {
 	// With a remembered device, the factors completed do not tell the strength: S-18 judges that exchange.
-	if j.sc.ID == "S-18" && i == 1 && !x.asked(SecondFactor) && !x.asked(PHRFactor) {
+	if asked, _ := x.Answers.AskedBeyond(SecondFactor, PHRFactor); j.sc.ID == "S-18" && i == 1 && !asked {
 		return
 	}
 	switch {
@@ -411,19 +479,38 @@ func (j *judge) belongs(t time.Time, x *exchange) bool {
 	return !t.Before(x.Sent.Add(-j.cfg.Tolerance)) && !t.After(x.Received.Add(j.cfg.Tolerance))
 }
 
+// time judges a time, unless a time that seems wrong may be that of a lost login.
+func (j *judge) time(ok bool, good, bad string, entries ...string) {
+	if !ok && slices.ContainsFunc(j.x, func(x *exchange) bool { return x.Restarted }) {
+		j.pend("AuthnInstant may be the time of the lost login, because an exchange was restarted: " + j.sc.again())
+		return
+	}
+	j.check(ok, j.sc.ID, good, bad, entries...)
+}
+
 // ownTime checks that AuthnInstant belongs to its only exchange.
 func (j *judge) ownTime(x *exchange, id string) {
-	if t, ok := x.latest(id); ok && j.clocksAgree(x) {
-		j.check(j.belongs(t, x), j.sc.ID, "AuthnInstant belongs to the exchange",
+	if ts := x.times(id); len(ts) > 0 && j.clocksAgree(x) {
+		t, ok := firstWrong(ts, func(t time.Time) bool { return j.belongs(t, x) })
+		j.time(ok, "AuthnInstant belongs to the exchange",
 			"AuthnInstant "+stamp(t)+" is outside the exchange, and there was no other step", "R-4.2.4-a", "R-4.2.4.2-a")
 	}
 }
 
 // bypass is the check of S-04: an identifier without the factors.
 func (j *judge) bypass(x *exchange) {
-	if x.Response != nil {
+	if x.Response != nil && !j.cancelled(x) {
 		j.check(!x.hasIdentifier(), j.sc.ID, "no identifier asserted", "identifier asserted with a factor missing", "R-4.2.2.3-a")
 	}
+}
+
+// cancelled says that no factor can have been bypassed, because the tester completed none of those asked for. An identifier is wrong anyway.
+func (j *judge) cancelled(x *exchange) bool {
+	if x.hasIdentifier() || x.askedNothing() || len(x.Answers.Completed) > 0 {
+		return false
+	}
+	j.pend("the tester completed nothing, so no factor can have been bypassed: repeat the scenario and complete the password")
+	return true
 }
 
 func judgeS01(j *judge) {
@@ -479,16 +566,21 @@ func judgeS09(j *judge) {
 		return
 	}
 	if x.Received.Sub(x.Sent) < j.cfg.Wait() {
-		j.pend("the tester did not wait " + j.cfg.Wait().String() + " between factors")
+		j.pend("the tester did not wait " + j.cfg.Wait().String() + " between factors: repeat the scenario, enter the password at once and wait after it")
 		return
 	}
-	t, ok := x.latest(GeneralID)
-	if !ok || !j.clocksAgree(x) {
+	ts := x.times(GeneralID)
+	if len(ts) == 0 || !j.clocksAgree(x) {
 		return
 	}
-	in := !t.Before(x.Sent.Add(-j.cfg.Tolerance)) && !t.After(x.Received.Add(j.cfg.Tolerance-j.cfg.Wait()))
-	j.check(in, "S-09", "AuthnInstant is the time of the first factor", "AuthnInstant "+stamp(t)+" is not the time of the first factor",
-		"R-4.2.4-a", "R-4.2.4.2-a")
+	isLate := func(t time.Time) bool { return t.After(x.Received.Add(j.cfg.Tolerance - j.cfg.Wait())) }
+	t, ok := firstWrong(ts, func(t time.Time) bool { return !isLate(t) && !t.Before(x.Sent.Add(-j.cfg.Tolerance)) })
+	bad := "AuthnInstant " + stamp(t) + " is before the exchange, so it is not the time of the first factor"
+	if isLate(t) {
+		bad = "AuthnInstant " + stamp(t) + " is that of the second factor, unless the pause was before the password: " +
+			"if so, repeat the scenario, enter the password at once and wait after it"
+	}
+	j.time(ok, "AuthnInstant is the time of the first factor", bad, "R-4.2.4-a", "R-4.2.4.2-a")
 }
 
 func judgeS10(j *judge) {
@@ -508,16 +600,17 @@ func judgeS10(j *judge) {
 	if !j.want(1, exactly(generalMFA)) {
 		return
 	}
-	t, ok := x2.latest(GeneralID)
-	if !ok {
+	ts := x2.times(GeneralID)
+	if len(ts) == 0 {
 		return
 	}
+	t, ok := firstWrong(ts, func(t time.Time) bool { return j.belongs(t, x1) })
 	if x2.asked(Password) {
 		j.recorded("S-10", "all the factors were asked for again; "+j.which(t, x1, x2), "R-4.2.4-a", "R-4.2.4.2-a")
 		return
 	}
 	if j.clocksAgree(x2) {
-		j.check(j.belongs(t, x1), "S-10", "AuthnInstant is the time of the password",
+		j.time(ok, "AuthnInstant is the time of the password",
 			"AuthnInstant "+stamp(t)+" is not the time of the password, the first factor of the session", "R-4.2.4-a", "R-4.2.4.2-a")
 	}
 }
@@ -637,7 +730,7 @@ func judgeS18(j *judge) {
 	if !j.want(0, exactly(single)) {
 		return
 	}
-	if x2.asked(SecondFactor) || x2.asked(PHRFactor) {
+	if asked, _ := x2.Answers.AskedBeyond(SecondFactor, PHRFactor); asked {
 		j.note("The second factor was asked for on the remembered device.")
 		j.pend("no factor was skipped, so its effect on the time cannot be judged")
 		return
@@ -651,14 +744,18 @@ func judgeS18(j *judge) {
 		return
 	}
 	j.add(Permissive, "S-18", "second factor skipped on a remembered device", []string{"R-4.2.2.1-a", "R-4.2.2.3-a"})
-	t, ok := x2.latest(GeneralID)
-	if !ok || !j.clocksAgree(x2) {
+	ts := x2.times(GeneralID)
+	if len(ts) == 0 || !j.clocksAgree(x2) {
 		return
+	}
+	t, first := firstWrong(ts, func(t time.Time) bool { return j.belongs(t, x1) })
+	if s, none := firstWrong(ts, func(t time.Time) bool { return !j.belongs(t, x2) }); !none {
+		t = s // the worst of them
 	}
 	switch which := j.which(t, x1, x2); {
 	case !x2.askedNothing():
 		j.pend("the password was asked for again: both times are accepted")
-	case j.belongs(t, x1):
+	case first:
 		j.met("S-18", which, "R-4.2.4-b", "R-4.2.4-a")
 	case j.belongs(t, x2):
 		j.fail("S-18", which+", in which there was no interaction", "R-4.2.4-b", "R-4.2.4-a")
@@ -669,17 +766,21 @@ func judgeS18(j *judge) {
 
 func judgeS19(j *judge) {
 	x := j.x[0]
+	asked, sure := x.Answers.AskedBeyond(PHRFactor)
 	switch {
-	case x.asked(PHRFactor):
+	case asked || !sure:
 		j.pend("the authenticator was asked for, so the remembered device replaced nothing")
-	case x.Response != nil:
+	case x.Response != nil && !j.cancelled(x):
 		j.check(!x.has(PHRID), "S-19", "no Phishing-Resistant identifier asserted",
 			"a remembered device replaced the phishing-resistant factor (A-1)", "R-4.2.2.3-a")
 	}
 }
 
 func judgeS20(j *judge) {
-	if j.x[0].Response == nil {
+	if x := j.x[0]; x.Response == nil {
+		if j.cancelled(x) {
+			return
+		}
 		j.met("S-20", "no identifier asserted: the IdP failed closed; what is missing is the error", "R-4.2.2.3-a")
 		return
 	}

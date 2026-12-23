@@ -59,7 +59,9 @@ go build ./cmd/refeds-mfa-conformance
    The pages change by themselves when something happens, and say so if they lose the connection. They
    never change a form that you are filling in. Without JavaScript, reload them.
    If a response is refused, the exchange goes on waiting for a valid one. Each exchange sends
-   its request only once: if the login is lost, restart the exchange in the page of the scenario.
+   its request only once: if the login is lost, restart the exchange in the page of the scenario. If the
+   user had completed something in it, start the scenario again with a fresh browser instead: the IdP may
+   not ask for it again, and then a restarted exchange is not judged.
 4. Stop the suite with Ctrl+C. It writes `report.html` and `report.json` of the open report in
    `report_dir`. If none is open, it writes nothing. The home page also has both files to download,
    without stopping.
@@ -80,7 +82,9 @@ arrives before you continue its report, continue it and reload that page.
   that continues uses its own, even if the last one is for another IdP.
 - A change in “Configuration” also applies to the open report, which is judged again. If the last attempt at
   a scenario does not fit the new declarations or tolerance, because its requests or waits would be others,
-  it stays in the file but does not count, and the pages say so and ask to repeat the scenario.
+  it stays in the file but does not count, and the pages say so and ask to repeat the scenario. If it had
+  something “not met”, the report has a warning, and `left_out_not_met` in the JSON of the scenario, although
+  `has_not_met` and the exit code no longer count it.
 - A report never changes its IdP. If you configure another one, the open report closes. It can continue later.
 - A report cannot continue if the entity ID of the SP or the address that receives the responses changed,
   or if its file is damaged or has a later version. The home page says why, and the file is left as it is.
@@ -178,7 +182,7 @@ page, without filters. Printing includes everything, also what is filtered out.
 | Departs from a recommendation | Failure in a SHOULD or SHOULD NOT |
 | Conforms under the permissive reading of A-1 | General MFA was asserted with the second factor skipped on a remembered device. [A-1](docs/requirements.md#a-1) explains why this is debatable |
 | Not applicable | The declarations rule it out |
-| Manual | An SP cannot see it: check it by other means |
+| Manual | An SP cannot see it: check it by other means. Not applicable if it needs MFA that the declarations say is not offered |
 | Recorded | For information |
 | *Not judged* | No verdict yet, with the reason. It is never a pass |
 
@@ -211,9 +215,9 @@ starts clean unless it continues a saved report.
 | `GET /api/scenarios` | List the scenarios, with the declarations each one lacks |
 | `GET /api/scenarios/{id}` | One scenario and its result so far |
 | `POST /api/scenarios/{id}/attempts` | Start a scenario. Returns its exchanges |
-| `GET /api/exchanges/{id}` | State: `not started`, `waiting`, `received`, `refused` (still waiting for a valid response) or `abandoned` |
+| `GET /api/exchanges/{id}` | State: `not started`, `waiting`, `received`, `refused` (still waiting for a valid response) or `abandoned`, also after a refused one |
 | `POST /api/exchanges/{id}/answers` | Answer the questions |
-| `POST /api/exchanges/{id}/restart` | Forget the request of an exchange that is still waiting |
+| `POST /api/exchanges/{id}/restart` | Forget the request of an exchange that is still waiting, and mark it as `restarted`. If the user had completed something, start the scenario again with a new profile instead: unless the IdP asks for everything again, a restarted exchange is not judged |
 | `GET /api/report` | The report so far, with `has_not_met` and `summary` |
 | `POST /api/report` | Write the report files now. Returns their paths, `has_not_met` and `summary`. 409 if no report is open |
 | `POST /api/reset` | Delete all the attempts of the open report, also from its saved file. It does not write the report first |
@@ -243,7 +247,7 @@ For each exchange, in order:
    the same one for all its exchanges. S-18 and S-19 need a profile in which the device was
    remembered before.
 3. Complete the factors in `complete` if the IdP asks for them, and decline any other. If there
-   is `pause_seconds`, wait that long between the two factors.
+   is `pause_seconds`, complete the first factor at once and wait that long before the second.
 4. Send the answers:
 
    ```json
@@ -256,13 +260,16 @@ For each exchange, in order:
    - A factor enrolled and used during the login counts as that factor.
    - A passkey is `phishing-resistant`, also after a password.
    - If the IdP let the user choose, put all it offered in `asked` and the one used in `completed`,
-     and add `"choice": true`. It is recorded and changes no result.
+     and add `"choice": true`. In S-18 and S-19, what was offered instead of the password is then not taken
+     for a second factor asked for. In the other scenarios it changes no result.
 
-   If no response arrived, add `"still_trying": false` and `"way_out"`, which says if the page of the
+   If no valid response arrived, a refused one included, add `"still_trying": false` and `"way_out"`, which says if the page of the
    IdP offered any way forward or back. An exception or a dead-end page without a link back to the
    service is `"way_out": false`.
 
-   Answers sent with `"still_trying": true` do not count once a valid response arrives: send them again.
+   To confirm the answers once a valid response has arrived, send them without `still_trying` and `way_out`.
+   Those with either of them, sent before or after the response, are not judged: `GET /api/exchanges/{id}`
+   then gives the state `received`, and `exchange.answers.still_trying` is `true`.
 
 The API gives the result at any time, so there is no need for the exit code. Stopping the suite with
 SIGTERM also writes the open report.

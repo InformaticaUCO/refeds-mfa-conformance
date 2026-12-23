@@ -88,6 +88,7 @@ func TestReportsOfTwoIdPs(t *testing.T) {
 				setup.Source != want.setup.Source || got.Report().IdP != want.entity {
 				t.Errorf("%s: %q %+v", want.entity, open, setup)
 			}
+			want.idp.FreshBrowser()
 			if s := drive(t, got, want.idp, "S-04", tester{}); len(s.Verdicts) == 0 || len(s.NotJudged) > 0 || got.Report().HasNotMet {
 				t.Errorf("%s: %+v", want.entity, s)
 			}

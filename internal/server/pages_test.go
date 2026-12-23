@@ -162,6 +162,8 @@ func TestScenarioStepByStep(t *testing.T) {
 	page("restarted", address, forLater)
 	c.signIn(c.idp, view(0))
 	page("questions", q1, forLater, "Save the answers")
+	send(0, url.Values{"asked": {"password"}, "completed": {"password"}, "q2": {"trying"}})
+	page("a form from before the response", q1, forLater, "The response arrived at", "before you knew", "Confirm the answers", `value="password" aria-label="password completed" checked`)
 	send(0, url.Values{"asked": {"password", "second-factor"}, "completed": {"password", "second-factor"}})
 	page("wait", count+`="10"`, correct, q1, forLater, "Asked for: password, second-factor")
 	c.idp.Clock.Advance(4 * time.Second)
@@ -179,7 +181,7 @@ func TestScenarioStepByStep(t *testing.T) {
 	c.post("/exchanges/"+xs[1].ID+"/restart", nil)
 	c.signIn(c.idp, view(1))
 	send(1, url.Values{})
-	page("done", correct, q1, next, "Asked for: nothing", `href="/report#R-4.2.3.2-a"`)
+	page("done", correct, q1, next, "Asked for: nothing", "Not judged: exchange 2: it was restarted")
 	c.shows("without a tester", c.page("/scenarios/S-01"), []string{"Nothing to do here", "R-4.3-g", "Next: S-02"}, []string{"/attempts"})
 }
 

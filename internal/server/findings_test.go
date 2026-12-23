@@ -131,9 +131,87 @@ func TestKinds(t *testing.T) {
 	}
 }
 
+// changes of an attempt that a turn does not tell. Each says if it makes sense.
+var changes = []func([]*suite.Exchange) bool{
+	func([]*suite.Exchange) bool { return true },
+	func(xs []*suite.Exchange) bool { xs[0].Restarted = true; return true },
+	func(xs []*suite.Exchange) bool { xs[len(xs)-1].Restarted = true; return len(xs) > 1 },
+	chosen,
+	stopped,
+	twoTimes,
+}
+
+func chosen(xs []*suite.Exchange) bool {
+	a := xs[len(xs)-1].Answers
+	a.Choice = true
+	return len(a.Asked) > 1
+}
+
+// stopped says that the user gave up after a refused message.
+func stopped(xs []*suite.Exchange) bool {
+	x, no := xs[len(xs)-1], false
+	x.Answers.StillTrying, x.Answers.WayOut = &no, &no
+	return x.Response != nil && x.Response.Refusal != ""
+}
+
+// twoTimes repeats the first statement with the time when the first exchange began.
+func twoTimes(xs []*suite.Exchange) bool {
+	o, t := xs[len(xs)-1].Response, began(0)
+	if o == nil || len(o.Statements) == 0 {
+		return false
+	}
+	s := o.Statements[0]
+	s.AuthnInstant, s.Instant = t.Format(time.RFC3339), &t
+	o.Statements = append([]suite.Statement{s}, o.Statements...)
+	return true
+}
+
+func TestKindsOfUnusualAttempts(t *testing.T) {
+	first := began(0).Add(5 * time.Second)
+	early := asserts(first.Add(-time.Hour), suite.GeneralID)
+	general, phr, single := asserts(first, suite.GeneralID), asserts(first, suite.PHRID), asserts(first, passwordClass)
+	signIn, refused := turn{pw, pw, single}, &suite.Observation{Refusal: "wrong audience"}
+	for _, c := range []struct {
+		name, scenario string
+		change         func([]*suite.Exchange) bool
+		turns          []turn
+		want           []string
+	}{
+		{"one time of two is early", "S-03", twoTimes, []turn{{gen, gen, early}}, []string{"time-early"}},
+		{"stranded after a refused message", "S-04", stopped, []turn{{gen, pw, refused}}, []string{"stranded"}},
+		{"stranded after a refused message, MFA completed", "S-03", stopped, []turn{{gen, gen, refused}}, []string{"stranded-done"}},
+		{"second factor declined on a remembered device", "S-18", changes[0], []turn{signIn, {second, nil, general}}, []string{"false-general"}},
+		{"password chosen on a remembered device", "S-18", chosen, []turn{signIn, {res, pw, single}}, []string{"downgrade-general"}},
+		{"password chosen, the device replaces the authenticator", "S-19", chosen, []turn{{res, pw, phr}}, []string{"remembered-phr"}},
+		{"restarted", "S-11", changes[2], []turn{signIn, {nil, nil, phr}}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := played(c.scenario, c.turns...)
+			c.change(a.Exchanges)
+			fs := newFindings(judged(everything, a))
+			if got := kinds(fs); !slices.Equal(got, c.want) {
+				t.Fatalf("%q", got)
+			}
+			if c.scenario == "S-03" && c.want[0] == "time-early" && !strings.Contains(fs[0].Rows[0].Note, "before the login") {
+				t.Errorf("the note is about the right time: %q", fs[0].Rows[0].Note)
+			}
+			if c.scenario == "S-04" && !strings.Contains(fs[0].Rows[0].Answer, "wrong audience") {
+				t.Errorf("the refused message is missing: %q", fs[0].Rows[0].Answer)
+			}
+			if c.scenario == "S-18" && c.want[0] == "downgrade-general" && strings.Contains(fs[0].Look, "did not complete") {
+				t.Errorf("an unused alternative is not a missing factor: %q", fs[0].Look)
+			}
+		})
+	}
+	late := newFindings(judged(everything, played("S-09", turn{gen, gen, asserts(began(0).Add(5*time.Minute), suite.GeneralID)})))
+	if n := late[0].Rows[0].Note; !strings.Contains(n, "waited before the password") {
+		t.Errorf("S-09 does not say what else explains it: %q", n)
+	}
+}
+
 // eachCase plays every scenario with many combinations of what was asked for, completed and answered.
 func eachCase(f func(*suite.Report)) {
-	combinations := []turn{{nil, nil, nil}, {pw, pw, nil}, {pw, nil, nil}, {gen, pw, nil}, {gen, gen, nil}, {second, second, nil}, {second, nil, nil}, {res, pw, nil}, {res, res, nil}, {key, key, nil}, {key, nil, nil}}
+	combinations := []turn{{nil, nil, nil}, {suite.Factors, pw, nil}, {pw, pw, nil}, {pw, nil, nil}, {gen, pw, nil}, {gen, gen, nil}, {second, second, nil}, {second, nil, nil}, {res, pw, nil}, {res, res, nil}, {key, key, nil}, {key, nil, nil}}
 	answers := func(n int) []*suite.Observation {
 		at := began(n).Add(5 * time.Second)
 		withError := *asserts(at, suite.GeneralID)
@@ -168,16 +246,24 @@ func eachCase(f func(*suite.Report)) {
 			if last == 0 {
 				before = []turn{{}}
 			}
-			for _, b := range before {
+			for n, b := range before {
 				for _, c := range combinations {
 					for _, o := range answers(last) {
 						turns := []turn{{c.asked, c.done, o}}
 						if last > 0 {
 							turns = []turn{b, turns[0]}
 						}
-						a := attemptOf(sc, turns...)
-						v := sc.Judge(suite.Settings{Declarations: d, Tolerance: time.Minute}, a.Exchanges)
-						f(&suite.Report{Declarations: d, Tolerance: "1m0s", Scenarios: []suite.ScenarioReport{{ID: sc.ID, Title: sc.Title, Attempts: 1, Verdicts: v.Verdicts, NotJudged: v.Pending, Notes: v.Notes, Exchanges: a.Exchanges}}})
+						for i, change := range changes {
+							if i > 0 && n%7 != 0 { // enough with some
+								continue
+							}
+							a := attemptOf(sc, turns...)
+							if !change(a.Exchanges) {
+								continue
+							}
+							v := sc.Judge(suite.Settings{Declarations: d, Tolerance: time.Minute}, a.Exchanges)
+							f(&suite.Report{Declarations: d, Tolerance: "1m0s", Scenarios: []suite.ScenarioReport{{ID: sc.ID, Title: sc.Title, Attempts: 1, Verdicts: v.Verdicts, NotJudged: v.Pending, Notes: v.Notes, Exchanges: a.Exchanges}}})
+						}
 					}
 				}
 			}
@@ -262,6 +348,10 @@ func TestFindingsAreTrue(t *testing.T) {
 					bad = !success || x.Response.Assertions != 0
 				case "code", "code-unknown":
 					bad = success || x.Response.SecondStatus == suite.StatusNoAuthnContext
+				case "extra-other":
+					bad = len(refs(x)) < 2
+				case "time-early":
+					bad = !strings.Contains(w.Note, "before the login")
 				case "forced", "time-reuse", "time-remembered":
 					bad = len(x.Answers.Asked) > 0
 				case "stepup":

@@ -36,6 +36,7 @@ type row struct {
 
 	x    *suite.Exchange
 	done []suite.Factor // in the session, with those of x
+	at   time.Time      // the AuthnInstant that was judged
 }
 
 // Success says that the IdP answered so.
@@ -51,10 +52,16 @@ type evidence struct {
 	earlier   []suite.Factor  // completed before x in the session
 	tolerance time.Duration
 	misspelt  []string // the identifiers that C-1 found misspelt in x
+	refused   string   // why a message was refused before the user gave up
+	at        time.Time
 }
 
 func (e evidence) done() []suite.Factor { return slices.Concat(e.earlier, e.x.Answers.Completed) }
 func (e evidence) asked(f suite.Factor) bool {
+	if e.scenario == "S-19" {
+		asked, sure := e.x.Answers.AskedBeyond(f)
+		return asked || !sure
+	}
 	return slices.Contains(e.x.Answers.Asked, f)
 }
 
@@ -73,6 +80,7 @@ func newFindings(r *suite.Report) []finding {
 			e := all[i]
 			p, id := problem{Title: v.Reason, Lead: "The suite has no explanation for this result: " + v.Reason + ".", Expects: "See the requirements below."}, ""
 			if e.x != nil {
+				e.at = judgedTime(e.x, v)
 				id = kind(e, v)
 			}
 			if known, ok := problems[id]; ok {
@@ -191,7 +199,8 @@ func session(s suite.ScenarioReport, tolerance time.Duration) []evidence {
 	var earlier []suite.Factor
 	var previous *suite.Exchange
 	for _, x := range s.Exchanges {
-		out = append(out, evidence{scenario: s.ID, x: x, previous: previous, earlier: earlier, tolerance: tolerance})
+		x, refused := x.Effective()
+		out = append(out, evidence{scenario: s.ID, x: x, previous: previous, earlier: earlier, tolerance: tolerance, refused: refused})
 		if x.Answers != nil {
 			earlier = slices.Concat(earlier, x.Answers.Completed)
 		}
@@ -255,12 +264,12 @@ func kind(e evidence, v suite.Verdict) string {
 	case "X-1", "X-2", "X-4":
 		return performed(e, wanted(e.x))
 	case "X-3", "X-5", "S-02", "S-04", "S-07", "S-19", "S-20":
-		return notPerformed(e)
+		return notPerformed(e, false)
 	case "S-03", "S-08", "S-09":
 		return timeKind(e)
 	case "S-10":
 		if v.Entry == "R-4.2.2.3-a" {
-			return notPerformed(e)
+			return notPerformed(e, false)
 		}
 		return timeKind(e)
 	case "S-11", "S-12", "S-13":
@@ -277,7 +286,7 @@ func kind(e evidence, v suite.Verdict) string {
 		return "forced"
 	case "S-18":
 		if v.Entry == "R-4.2.2.1-d" {
-			return notPerformed(e)
+			return notPerformed(e, true)
 		}
 		return "time-remembered"
 	case "S-21":
@@ -331,10 +340,9 @@ func extra(x *suite.Exchange, id, other string) string {
 	return "extra-other"
 }
 
-// notPerformed names what is wrong in the answer when a factor is missing.
-func notPerformed(e evidence) string {
+// notPerformed names what is wrong in the answer when a factor is missing. General MFA may rest on a remembered device (A-1).
+func notPerformed(e evidence, remembered bool) string {
 	x, done := e.x, e.done()
-	remembered := e.scenario == "S-18" // General MFA may rest on the device (A-1)
 	switch {
 	case x.Response == nil:
 		return "stranded"
@@ -387,6 +395,18 @@ func instant(x *suite.Exchange) (t time.Time) {
 	return t
 }
 
+// judgedTime is the time that the reason of the verdict gives, or the last one.
+func judgedTime(x *suite.Exchange, v suite.Verdict) time.Time {
+	if x.Response != nil {
+		for _, s := range x.Response.Statements {
+			if marked(s) && s.Instant != nil && strings.Contains(v.Reason, s.Instant.UTC().Format(time.RFC3339)) {
+				return *s.Instant
+			}
+		}
+	}
+	return instant(x)
+}
+
 func (e evidence) sessionStart() time.Time {
 	if e.previous != nil {
 		return e.previous.Sent
@@ -395,7 +415,7 @@ func (e evidence) sessionStart() time.Time {
 }
 
 func timeKind(e evidence) string {
-	switch t := instant(e.x); {
+	switch t := e.at; {
 	case t.After(e.x.Received.Add(e.tolerance)):
 		return "time-future"
 	case t.Before(e.sessionStart().Add(-e.tolerance)):
@@ -435,7 +455,7 @@ var requestNames = map[suite.Request]string{
 
 func newRow(e evidence) row {
 	x := e.x
-	w := row{Scenario: e.scenario, Asked: requestNames[x.Request], Answer: "No answer yet", x: x}
+	w := row{Scenario: e.scenario, Asked: requestNames[x.Request], Answer: "No answer yet", x: x, at: e.at}
 	if e.previous != nil {
 		again := ", in the same session"
 		if x.Request == e.previous.Request {
@@ -454,6 +474,9 @@ func newRow(e evidence) row {
 			w.Completed += " Earlier in the session: " + inWords(e.earlier, "and") + "."
 		}
 	}
+	if x.Restarted {
+		w.Completed += " An earlier login was lost."
+	}
 	o := x.Response
 	switch {
 	case o == nil:
@@ -461,6 +484,9 @@ func newRow(e evidence) row {
 			w.Answer = "Nothing: the user was left with no way forward or back"
 			if x.Answers.WayOut == nil || *x.Answers.WayOut {
 				w.Answer = "Nothing: the user stopped"
+			}
+			if e.refused != "" {
+				w.Answer += ", after a message that the suite refused: " + e.refused
 			}
 		}
 		return w
@@ -535,7 +561,7 @@ func clockTimes(x *suite.Exchange, ts ...time.Time) []string {
 func span(d time.Duration) string { return d.Abs().Round(time.Second).String() }
 
 func noteTime(e evidence) string {
-	t := instant(e.x)
+	t := e.at
 	at := "AuthnInstant is " + clockTimes(e.x, t)[0] + " UTC, "
 	switch start := e.sessionStart(); {
 	case t.After(e.x.Received.Add(e.tolerance)):
@@ -547,8 +573,16 @@ func noteTime(e evidence) string {
 	}
 }
 
+// noteLater adds what the suite cannot see in S-09.
+func noteLater(e evidence) string {
+	if e.scenario != "S-09" {
+		return noteTime(e)
+	}
+	return noteTime(e) + " If the user waited before the password instead of after it, repeat the scenario."
+}
+
 func noteMoved(e evidence) string {
-	ts := clockTimes(e.x, instant(e.previous), instant(e.x))
+	ts := clockTimes(e.x, instant(e.previous), e.at)
 	return "AuthnInstant moved from " + ts[0] + " to " + ts[1] + " UTC."
 }
 
@@ -565,7 +599,7 @@ func noteUnreadable(e evidence) string {
 func wholeHours(rows []row) bool {
 	same := 0.0
 	for _, w := range rows {
-		t := instant(w.x)
+		t := w.at
 		off := t.Sub(w.x.Received)
 		if t.Before(w.x.Sent) {
 			off = t.Sub(w.x.Sent)
