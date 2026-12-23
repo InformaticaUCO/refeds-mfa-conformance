@@ -6,3 +6,5 @@
 /refeds-mfa-conformance
 /data/
 /sp-metadata.xml
+/idp-metadata-uploaded.xml
+/.*.tmp
