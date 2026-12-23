@@ -339,7 +339,8 @@ func (h *server) answerForm(w http.ResponseWriter, r *http.Request) {
 		h.message(w, http.StatusBadRequest, "Not possible", err.Error(), "")
 		return
 	}
-	a := suite.Answers{Asked: []suite.Factor{}, Choice: r.PostForm.Get("choice") != ""}
+	a := suite.Answers{Asked: []suite.Factor{}, Choice: r.PostForm.Get("choice") != "",
+		Verification: suite.Verification(r.PostForm.Get("verification")), Pause: suite.Pause(r.PostForm.Get("pause"))}
 	for _, f := range r.PostForm["asked"] {
 		a.Asked = append(a.Asked, suite.Factor(f))
 	}

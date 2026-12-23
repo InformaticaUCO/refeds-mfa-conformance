@@ -52,6 +52,13 @@ fieldset table { width: auto; }
 fieldset th { font-weight: 400; }
 fieldset label { display: flex; align-items: baseline; gap: var(--s2); padding: var(--s1) 0; }
 fieldset td label { justify-content: center; }
+/* What is ticked decides which questions apply. A browser without :has shows them all. */
+@supports selector(:has(*)) {
+  .q3, .q4 { display: none; }
+  form:has([name=completed][value=phishing-resistant]:checked):not(:has([name=completed][value=password]:checked)) .q3:not(.after-password),
+  form:has([name=completed][value=phishing-resistant]:checked):not(:has([name=completed][value=password]:checked)):has([name=asked][value=password]:checked) .q3,
+  form:has([name=completed][value=password]:checked):has([name=completed][value=second-factor]:checked):not(:has([name=completed][value=phishing-resistant]:checked)) .q4 { display: block; }
+}
 .onward { margin: var(--s6) 0; }
 .again { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 

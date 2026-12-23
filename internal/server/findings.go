@@ -33,9 +33,10 @@ type row struct {
 	Note      string
 	Unsigned  bool
 
-	x    *suite.Exchange
-	done []suite.Factor // in the session, with those of x
-	at   time.Time      // the AuthnInstant that was judged
+	x        *suite.Exchange
+	done     []suite.Factor // in the session, with those of x
+	verified bool           // the authenticator asked for a PIN, fingerprint or face
+	at       time.Time      // the AuthnInstant that was judged
 }
 
 // Success says that the IdP answered so.
@@ -66,6 +67,7 @@ type evidence struct {
 	x         *suite.Exchange
 	previous  *suite.Exchange // nil in the first one
 	earlier   []suite.Factor  // completed before x in the session
+	verified  bool            // in the session, the authenticator asked for a PIN, fingerprint or face
 	tolerance time.Duration
 	misspelt  []string // the identifiers that C-1 found misspelt in x
 	refused   string   // why a message was refused before the user gave up
@@ -214,9 +216,13 @@ func session(s suite.ScenarioReport, tolerance time.Duration) []evidence {
 	var out []evidence
 	var earlier []suite.Factor
 	var previous *suite.Exchange
+	verified := false
 	for _, x := range s.Exchanges {
 		x, refused := x.Effective()
-		out = append(out, evidence{scenario: s.ID, x: x, previous: previous, earlier: earlier, tolerance: tolerance, refused: refused})
+		if a := x.Answers; a != nil && a.Verification == suite.Verified && slices.Contains(a.Completed, suite.PHRFactor) {
+			verified = true
+		}
+		out = append(out, evidence{scenario: s.ID, x: x, previous: previous, earlier: earlier, verified: verified, tolerance: tolerance, refused: refused})
 		if x.Answers != nil {
 			earlier = slices.Concat(earlier, x.Answers.Completed)
 		}
@@ -237,8 +243,12 @@ func wanted(x *suite.Exchange) string {
 	return ""
 }
 
-func generalDone(done []suite.Factor) bool {
-	return slices.Contains(done, suite.PHRFactor) || slices.Contains(done, suite.Password) && slices.Contains(done, suite.SecondFactor)
+func phrDone(done []suite.Factor, verified bool) bool {
+	return slices.Contains(done, suite.PHRFactor) && (verified || slices.Contains(done, suite.Password))
+}
+
+func generalDone(done []suite.Factor, verified bool) bool {
+	return phrDone(done, verified) || slices.Contains(done, suite.Password) && slices.Contains(done, suite.SecondFactor)
 }
 
 func refs(x *suite.Exchange) (out []string) {
@@ -263,6 +273,12 @@ func isError(x *suite.Exchange) bool {
 
 // kind names the problem behind a failing verdict, or is empty if there is no text for it.
 func kind(e evidence, v suite.Verdict) string {
+	if strings.HasPrefix(v.Reason, suite.WrongAnyway) {
+		if e.x.Response != nil && e.x.Response.Assertions == 0 {
+			return "empty"
+		}
+		return "either"
+	}
 	switch v.Rule {
 	case "C-1":
 		return "misspelt-" + strengthName(misspelt(v))
@@ -337,7 +353,7 @@ func performed(e evidence, id string) string {
 		return "error-" + name
 	case x.Response.Assertions == 0:
 		return "empty"
-	case asserted(x, suite.PHRID) && !slices.Contains(e.done(), suite.PHRFactor):
+	case asserted(x, suite.PHRID) && !phrDone(e.done(), e.verified):
 		return "false-phr"
 	case asserted(x, id):
 		return extra(x, id, other)
@@ -364,7 +380,7 @@ func notPerformed(e evidence, remembered bool) string {
 		return "stranded"
 	case x.Response.Assertions == 0:
 		return "empty"
-	case asserted(x, suite.PHRID) && !slices.Contains(done, suite.PHRFactor):
+	case asserted(x, suite.PHRID) && !phrDone(done, e.verified):
 		switch {
 		case e.asked(suite.PHRFactor) || isError(x):
 		case e.scenario == "S-19":
@@ -375,7 +391,7 @@ func notPerformed(e evidence, remembered bool) string {
 		return "false-phr"
 	case asserted(x, suite.GeneralID) && remembered:
 		return "extra-other"
-	case asserted(x, suite.GeneralID) && !generalDone(done):
+	case asserted(x, suite.GeneralID) && !generalDone(done, e.verified):
 		return "false-general"
 	case remembered && slices.Contains(e.misspelt, suite.GeneralID) && len(refs(x)) == 1:
 		return "misspelt-general"
@@ -484,7 +500,7 @@ func newRow(e evidence) row {
 	}
 	w.Completed = "Not answered by the tester"
 	if a := x.Answers; a != nil && a.Asked != nil {
-		w.done = e.done()
+		w.done, w.verified = e.done(), e.verified
 		w.Completed = completed(a)
 		if e.previous != nil && len(e.earlier) > 0 {
 			w.Completed += " Earlier in the session: " + inWords(e.earlier, "and") + "."
@@ -541,6 +557,9 @@ func completed(a *suite.Answers) string {
 		}
 	}
 	did, missed := inWords(a.Completed, "and"), inWords(declined, "or")
+	if used := a.Verification.UsedAs(); used != "" && slices.Contains(a.Completed, suite.PHRFactor) && !slices.Contains(a.Completed, suite.Password) {
+		did += " " + used
+	}
 	switch {
 	case len(a.Asked) == 0 && did == "":
 		return "Nothing: the IdP did not ask."
@@ -589,14 +608,6 @@ func noteTime(e evidence) string {
 	default:
 		return at + span(t.Sub(start)) + " after the login started."
 	}
-}
-
-// noteLater adds what the suite cannot see in S-09.
-func noteLater(e evidence) string {
-	if e.scenario != "S-09" {
-		return noteTime(e)
-	}
-	return noteTime(e) + " If the user waited before the password instead of after it, repeat the scenario."
 }
 
 func noteMoved(e evidence) string {

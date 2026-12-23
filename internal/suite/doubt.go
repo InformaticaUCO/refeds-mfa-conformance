@@ -78,7 +78,7 @@ const (
 // Unanswered lists those that exchange i needs and has no answer to.
 func (s *Scenario) Unanswered(c Settings, xs []*Exchange, i int) (qs []string) {
 	x := xs[i]
-	if x.Answers == nil {
+	if newExchange(x).unready() != "" {
 		return nil
 	}
 	if x.Answers.Verification == "" && asksVerification(xs, i) {

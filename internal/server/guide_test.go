@@ -38,6 +38,8 @@ func TestStep(t *testing.T) {
 		{"part of a second left", "S-10", []*suite.Exchange{done, {}}, 129*time.Second + 1, []phase{settled, pause}, time.Second},
 		{"the wait is over", "S-10", []*suite.Exchange{done, {}}, 130 * time.Second, []phase{settled, open}, 0},
 		{"no wait", "S-11", []*suite.Exchange{done, {}}, 0, []phase{settled, open}, 0},
+		{"a question left", "S-10", []*suite.Exchange{first(suite.Exchange{Response: arrived, Answers: &suite.Answers{Asked: key, Completed: key}}), {}}, time.Hour, []phase{questions, later}, 0},
+		{"nobody knows", "S-10", []*suite.Exchange{first(suite.Exchange{Response: arrived, Answers: &suite.Answers{Asked: key, Completed: key, Verification: suite.VerificationUnknown}}), {}}, time.Hour, []phase{settled, open}, 0},
 		{"abandoned", "S-10", []*suite.Exchange{{Sent: clock, Answers: &suite.Answers{StillTrying: &no, WayOut: &yes}}, {}}, 0, []phase{settled}, 0},
 		{"all answered", "S-10", []*suite.Exchange{done, done}, time.Hour, []phase{settled, settled}, 0},
 	} {
