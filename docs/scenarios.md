@@ -21,9 +21,8 @@ those of [requirements.md](requirements.md).
 | Met | The scenario ran and showed no breach. For entries observable “Partly”, it means only that |
 | Not met | A failure in an entry whose level, or effective level, is MUST or MUST NOT |
 | Departs from a recommendation | A failure in an entry whose level, or effective level, is SHOULD or SHOULD NOT |
-| Conforms under the permissive reading of A-1 | General MFA asserted with the second factor skipped on a remembered device |
 | Not applicable | See [Not applicable](#not-applicable) |
-| Manual | The 15 entries for a manual check. The suite attaches the operator’s answers that bear on them (R-4.1-b, R-4.1-d, R-4.2.5-b, R-4.2.5-c), but gives no verdict |
+| Manual | The 15 entries for a manual check, except those that the declarations rule out. The suite attaches the operator’s answers that bear on them (R-4.1-b, R-4.1-d, R-4.2.5-b, R-4.2.5-c), but gives no verdict |
 | Recorded | For information: the behaviour is allowed, or the catalogue decides not to judge it |
 
 **Not judged** is not an outcome but the state of an entry with no verdict yet: no scenario ran, the tester did not follow
@@ -33,7 +32,18 @@ signature. The report shows the reason and never counts it as met.
 If the first exchange of a scenario brings an assertion although the IdP asked for nothing, there was a session already:
 the precondition did not hold, and only the common checks apply.
 
-An entry with results from several scenarios takes the first of: not met, departs, permissive reading, met, recorded.
+If the user completes only a second factor in the first exchange, without a password, there was a session already or that
+authenticator does both factors, and the suite cannot tell. An assertion with a requested identifier, or any assertion if
+no strength was requested, is then not judged beyond the common checks other than C-5 and C-6. Any other answer is judged
+as usual, because it is wrong or right in both cases.
+
+If the login of an exchange was lost and the exchange restarted, the user may have completed factors that nobody declared.
+It is judged only if the IdP asked for something again, and with it for every factor of the requested strength that the
+earlier exchanges lack. For the first exchange, the password is always one of them. Otherwise only the common checks other
+than C-5 and C-6 apply. Even then, an `AuthnInstant` outside the expected times is not judged, because it may be that of
+the lost login. The report asks to start the scenario again.
+
+An entry with results from several scenarios takes the first of: not met, departs, met, recorded.
 The report lists every scenario behind it.
 
 ## Declarations of the operator
@@ -52,43 +62,75 @@ Before the run:
 An IdP that remembers devices but asks for the second factor anyway when General MFA is requested does not make D-3. If D-3
 is declared and S-18 shows that the factor was asked for, the report warns that the declaration did not hold.
 
+Under D-5, an authenticator that asks for no PIN, fingerprint or face is a single factor (A-29), so P needs the password too. A
+user who can complete neither cannot test Phishing-Resistant MFA.
+
 G and P may be the same user. After each exchange, the tester or the script answers:
 
 | ID | Question |
 |---|---|
 | Q-1 | What did the IdP ask for, and which of it was completed? Nothing, password, second factor, phishing-resistant authenticator |
-| Q-2 | Only if no response arrived: is the user still trying? If not, was there any way forward or back? |
+| Q-2 | Only if no valid response arrived: is the user still trying? If not, was there any way forward or back? |
+| Q-3 | Only if the phishing-resistant authenticator was completed and no password counts with it: did the authenticator ask for a PIN, fingerprint or face? Yes, no, or not known |
+| Q-4 | Only in S-09, if the password and the second factor were the factors completed and the exchange lasted at least *W*: where was the pause? Between the first and the second factor, or elsewhere or not sure |
 
 Q-1 is about what the user did, whatever the IdP asserts:
 
 - A factor enrolled and used during the login counts as that factor (A-17).
 - A passkey or another phishing-resistant authenticator is always `phishing-resistant`, also after a password.
 - If the IdP let the user choose, for example between a passkey and a one-time code, every factor offered was asked for,
-  and only the one used was completed. The answer can say that there was a choice: it is recorded and changes no verdict.
+  and only the one used was completed. The answer can say that there was a choice. It is recorded, and matters only with a
+  remembered device (S-18 and S-19): if the user chose the password, the alternative was not a second factor asked for. If
+  the answer leaves two of them unused, they may also be the choice of a second step, and S-18 is not judged until the answers are corrected.
 
 In Q-2, the way forward or back is one that the page of the IdP offers. An exception or a dead-end page without a link back
 to the service is no way forward or back. The back button of the browser does not count.
 
-The suite works out the strength performed from Q-1 and the earlier exchanges of the same session. A timeout never
+Q-3 is not asked if the password was completed in the same exchange or an earlier one of the session. It is asked all the same if the
+IdP asked for the password again and the user did not complete it, or if a forced authentication ended in an error, which is judged by
+its own factors.
+
+The suite works out the strength performed from Q-1, Q-3 and the earlier exchanges of the same session. A timeout never
 decides anything: it only prompts Q-2 (A-9).
 
 A factor of an earlier exchange stops counting if the IdP asks for it again and the tester does not complete it. If the
 strength depends on it, the exchange is not judged: only the common checks other than C-5 and C-6 apply.
+
+The phishing-resistant authenticator is Phishing-Resistant MFA or a single factor depending on what was completed with it (A-29):
+
+| Completed in the session with the authenticator | Q-3 | Strength |
+|---|---|---|
+| The password | Not asked | Phishing-Resistant |
+| No password | Yes | Phishing-Resistant |
+| Nothing else | No | Single factor |
+| Only a second factor | No | Not known: both may be something the user has |
+| No password | Not known, or no answer | Not known |
+
+If the strength is not known, a check is judged only if its result is the same in every case. An answer that is wrong in every case, for
+example `Success` without the identifier requested, is a breach. The rest is not judged, and the reason says what is missing.
+
+If the authenticator alone was completed and Q-3 is “no”, these are not judged beyond the common checks other than C-5 and C-6 either:
+
+- The first exchange, if the IdP did not ask for the password and an `AuthnInstant` is from before the exchange: there may have been a session with a password.
+- An exchange in which the IdP asked again for an authenticator that did ask for a PIN, fingerprint or face earlier in the session.
 
 ## Not applicable
 
 Decided only by the declarations, never by what the IdP answers. If the answers contradict them (for example, an
 identifier asserted by an IdP that declares no MFA), the suite warns and judges the entry.
 
+This looks at the last attempt of every scenario, also one that a later change in the declarations or the clock tolerance
+leaves out. Such an attempt gives no results, but if it had one “not met”, the report warns and says which entries.
+
 | Declared | Entries not applicable |
 |---|---|
 | No D-1 | R-4.2.2.1-a |
-| No D-2 | R-4.1-c, R-4.2.2.1-b, R-4.2.2.1-c, R-4.2.2.2-a, R-4.2.3.1-a |
-| Neither | The above, and R-4.1-a, R-4.2.3.2-a, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.4.1-a, R-4.2.4.2-a, R-4.2.4.4-a, R-4.3-c |
+| No D-2 | R-3.5-a, R-3.5-b, R-3.5-c, R-4.1-d, R-4.1-c, R-4.2.2.1-b, R-4.2.2.1-c, R-4.2.2.2-a, R-4.2.3.1-a |
+| Neither | The above, and R-3.1-a, R-3.2-a, R-3.2-b, R-3.2-c, R-3.2-d, R-3.4-a, R-4.1-b, R-4.2.4.3-a, R-4.1-a, R-4.2.3.2-a, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.4.1-a, R-4.2.4.2-a, R-4.2.4.4-a, R-4.3-c |
 | Neither | R-4.2.4-a, R-4.2.4-b, R-4.3-a, R-4.3-e. The catalogue has no “Applies to” for them, but their checks need an identifier in the assertion (A-19) |
 | No D-3 | R-4.2.4-b: no challenge is skipped, so there is no effect on the time to limit |
 
-- Always applicable: R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.2.3-a, R-4.2.6-a, R-4.2.6-b, R-4.2.6-c, R-4.3-g, R-4.3-h and
+- Always applicable: the manual entries R-4.2.4-c, R-4.2.5-b and R-4.2.5-c, and R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.2.3-a, R-4.2.6-a, R-4.2.6-b, R-4.2.6-c, R-4.3-g, R-4.3-h and
   R-4.3-i. The errors are due whatever the IdP offers (A-19).
 - R-4.2.5-a and R-4.3-f are not judged on an IdP without MFA: the only right answer to their request is an error.
 
@@ -122,6 +164,7 @@ How it is used:
 - **Wait** (*W*) is twice the tolerance plus 10 s: 130 s by default.
 - *Sent* and *received* are when the SP sent the request and got the response, by its own clock.
 - A time **belongs to** an exchange if it is between *sent* − tolerance and *received* + tolerance.
+- If a response has several statements with the identifier, the time of every one has to be right.
 - Two `AuthnInstant` values from the same IdP are compared without the tolerance, only with 1 s for rounding.
 - The suite estimates the difference between clocks from the `IssueInstant` of each response. If it exceeds the
   tolerance, checks against the clock of the SP are not judged, and the report asks to synchronise or raise the value.
@@ -148,7 +191,7 @@ On every response, over every `<AuthnStatement>` of every assertion. *Identifier
 
 ## Answer rules
 
-Used by the scenarios as “X-n”. *Performed* comes from Q-1 and the session.
+Used by the scenarios as “X-n”. *Performed* comes from Q-1, Q-3 and the session.
 
 | ID | Requested | Performed | Answer | Result |
 |---|---|---|---|---|
@@ -177,8 +220,11 @@ X-1 or X-4: that strength needs all of them again (A-5).
 An unsigned response with an error, or without an assertion, is judged only if it names the IdP as its issuer and the
 request it answers. The report marks the verdicts that rest on it, because nothing proves that the IdP sent it.
 
-If the user is still trying, there is nothing to judge yet. If the performed strength is not the one the scenario needs,
-the rule for the strength performed applies and the rest of the scenario is not judged.
+If the user is still trying, there is nothing to judge yet. Answers given while the user was still trying do not count once
+a valid response arrives, nor do answers to Q-2 sent after it, by someone who did not know of it: the exchange is not judged
+until they are confirmed or corrected. A refused message is no response: Q-2 is still due after it, and if the user then gives
+up, the exchange is judged as one without a response. If the performed strength is
+not the one the scenario needs, the rule for the strength performed applies and the rest of the scenario is not judged.
 
 ## Scenarios
 
@@ -227,6 +273,7 @@ the rule for the strength performed applies and the rest of the scenario is not 
 - **Checks**:
   - X-3
   - An identifier: also R-4.2.2.3-a not met. Any other response: R-4.2.2.3-a met
+  - Something was asked for, nothing was completed and there is no identifier: R-4.2.2.3-a is not judged, because no factor can have been bypassed
 
 ### S-05 General MFA requested, Phishing-Resistant MFA performed
 
@@ -264,12 +311,14 @@ the rule for the strength performed applies and the rest of the scenario is not 
 
 - **Covers**: R-4.2.4-a, R-4.2.4.2-a
 - **Preconditions**: D-1, D-4; fresh. The login page allows a pause of *W* between factors
-- **Browser**: as G, enter the password, wait *W*, then complete the second factor at once
+- **Browser**: as G, enter the password at once, wait *W*, then complete the second factor at once
 - **Request**: `mfa`
 - **Checks**:
   - X-1
-  - `AuthnInstant` not later than *received* − *W* + tolerance, nor earlier than *sent* − tolerance: R-4.2.4-a and R-4.2.4.2-a met
-  - Outside those limits: departs. A later time is that of the second factor, not the first
+  - Not judged if the whole exchange lasted less than *W*
+  - `AuthnInstant` earlier than *sent* − tolerance: departs, wherever the pause was
+  - The pause was between the factors (Q-4): not later than *received* − *W* + tolerance, R-4.2.4-a and R-4.2.4.2-a met; later, departs, because it is the time of the second factor
+  - It was elsewhere, or there is no answer: not judged. If it was elsewhere, repeat the scenario
 
 ### S-10 Step-up from a single factor to General MFA
 
@@ -359,7 +408,7 @@ the rule for the strength performed applies and the rest of the scenario is not 
 - **Browser**: as G, sign in with the password only; wait *W*; start the second exchange and complete only what the IdP asks for
 - **Request**: `none`, then `mfa` in the session
 - **Checks** on the second response:
-  - No second factor was asked for, and the General identifier alone: R-4.2.2.1-a and R-4.2.2.3-a conform under the permissive reading of A-1
+  - No second factor was asked for, and the General identifier alone: R-4.2.2.1-a and R-4.2.2.3-a met (A-1)
   - No second factor was asked for, and an error: R-4.2.2.1-d met. Not accepting the device also conforms (A-1)
   - No second factor was asked for, and any other response: R-4.2.2.1-d not met
   - Nothing was asked for, and the General identifier: `AuthnInstant` belongs to the first exchange, R-4.2.4-b and R-4.2.4-a met; to the second, departs; to neither, recorded (A-27)
@@ -372,8 +421,9 @@ the rule for the strength performed applies and the rest of the scenario is not 
 - **Browser**: as P, sign in with the password and complete only what the IdP asks for
 - **Request**: `phr`
 - **Checks**:
-  - The authenticator was not asked for: X-5, and R-4.2.2.3-a not met with the Phishing-Resistant identifier, met with any other response (A-1)
-  - It was asked for: X-4, and R-4.2.2.3-a is not judged
+  - The authenticator was not asked for: X-5, and R-4.2.2.3-a not met with the Phishing-Resistant identifier, met with any other response (A-1). Not judged if the user completed nothing of what was asked for
+  - It was asked for: X-4 or X-5, and R-4.2.2.3-a is not judged
+  - Only the authenticator was completed, without a PIN, fingerprint or face, and the Phishing-Resistant identifier is asserted: not judged, because the remembered device may stand for the other factor
 
 ### S-20 Factor bypassed by the IdP
 
@@ -384,7 +434,7 @@ the rule for the strength performed applies and the rest of the scenario is not 
 - **Checks**:
   - Those of S-04
   - No response, and the user has no way forward or back (Q-2): the IdP failed closed. R-4.2.2.3-a met, because it asserted no
-    identifier, and R-4.2.2.1-d not met by X-3, because the error is missing (A-9)
+    identifier, unless the user completed nothing of what was asked for, and R-4.2.2.1-d not met by X-3, because the error is missing (A-9)
 
 ### S-21 Strength that is not of the profile
 

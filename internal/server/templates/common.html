@@ -1,36 +1,37 @@
-{{define "head"}}<!DOCTYPE html>
+{{define "top"}}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.}} · REFEDS MFA conformance</title>
+<script>{{themeScript}}</script>
 <style>
-:root { color-scheme: light dark; }
-body { font: 16px/1.5 system-ui, sans-serif; max-width: 70rem; margin: 0 auto; padding: 1rem; }
-table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; vertical-align: top; padding: .3rem .6rem; border-bottom: 1px solid #8886; }
-pre { overflow: auto; max-height: 24rem; padding: .6rem; border: 1px solid #8886; white-space: pre-wrap; overflow-wrap: anywhere; }
-code { overflow-wrap: anywhere; }
-fieldset { margin: .6rem 0; border: 1px solid #8886; }
-.o { font-weight: 600; white-space: nowrap; }
-.not-met { color: #c62828; }
-.departs-from-a-recommendation { color: #b26a00; }
-.met { color: #2e7d32; }
-.conforms-under-the-permissive-reading-of-A-1 { color: #1565c0; }
-.box { border-left: 4px solid #1565c0; padding: .2rem 1rem; }
-.bad { border-left: 4px solid #c62828; padding: .2rem 1rem; }
-</style>
+{{css "base.css"}}{{end}}
+
+{{define "head"}}{{template "top" .}}</style>
 </head>
 <body>
+{{template "theme"}}
 {{end}}
 
-{{define "outcome"}}<span class="o {{slug .}}">{{.}}</span>{{end}}
+{{define "live-head"}}{{template "top" .}}{{css "guide.css"}}{{css "live.css"}}</style>
+</head>
+<body>
+{{template "theme"}}
+{{end}}
 
-{{define "verdicts"}}{{if .}}<table>
-<tr><th>Entry</th><th>Outcome</th><th>Rule</th><th>Reason</th></tr>
-{{range .}}<tr><td>{{.Entry}}</td><td>{{template "outcome" .Outcome}}{{if .Unsigned}} (unsigned message){{end}}</td><td>{{.Rule}}</td><td>{{.Reason}}</td></tr>
-{{end}}</table>{{end}}{{end}}
+{{define "live"}}<div class="live" role="status">
+<p data-lost hidden>Connection lost, so this page may be out of date. Trying again…</p>
+<p data-held hidden>Something changed while you were answering. <button type="button" data-discard>Show it and lose these answers</button></p>
+</div>
+<script>{{liveScript}}</script>{{end}}
 
-{{define "summary"}}<p>{{range $o, $n := .Summary}}{{template "outcome" $o}}: {{$n}} · {{end}}{{if .HasNotMet}}<strong>Some requirements are not met.</strong>{{else}}No breach found in what was judged.{{end}}</p>
-{{range .Warnings}}<p class="bad">{{.}}</p>
-{{end}}{{end}}
+{{define "theme"}}<div class="theme" hidden><label for="theme">Theme</label> <select id="theme" autocomplete="off"><option value="light">light</option><option value="dark">dark</option><option value="system">system</option></select></div>{{end}}
+
+{{define "outcome"}}<span class="o {{slug .}}">{{icon .}}{{(status .).Name}}</span>{{end}}
+
+{{define "tallies"}}{{range .}}<span class="o {{slug .Outcome}}">{{icon .Outcome}}{{(status .Outcome).Name}}{{if gt .N 1}} {{.N}}{{end}}</span> {{end}}{{end}}
+
+{{define "why"}}<span class="reason">{{uncited .Reason}}{{if and .Rule (ne .Rule .Scenario)}} <span class="rule">Rule {{.Rule}}.</span>{{end}}{{if .Unsigned}} <strong class="flag">(unsigned message)</strong>{{end}}</span> {{template "outcome" .Outcome}}{{end}}
+
+{{define "time"}}{{if .IsZero}}—{{else}}<time datetime="{{.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{time .}}</time>{{end}}{{end}}

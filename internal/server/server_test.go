@@ -11,6 +11,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +22,8 @@ import (
 	"github.com/crewjam/saml"
 	"github.com/crewjam/saml/samlsp"
 
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/config"
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/configure"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/fakeidp"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/run"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/sp"
@@ -33,6 +38,10 @@ type client struct {
 
 	saved   []*suite.Report
 	saveErr error
+
+	dir     string
+	reboot  func() // starts the suite again, with the same files
+	handler func() http.Handler
 }
 
 func setup(t *testing.T) *client { return setupWith(t, false) }
@@ -55,14 +64,22 @@ func setupWith(t *testing.T, sign bool) *client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := suite.Declarations{General: true, PHR: true, RememberDevice: true, UserG: true, UserP: true, UserPGeneral: true}
-	r := run.New(suite.Settings{Declarations: d, Tolerance: time.Minute}, s, fakeidp.EntityID, clock.Now)
+	settings := suite.Settings{Declarations: suite.Declarations{General: true, PHR: true, RememberDevice: true, UserG: true, UserP: true, UserPGeneral: true}, Tolerance: time.Minute}
 	c := &client{t: t}
-	h = New(r, s, base, base.Host, func(rep *suite.Report) ([]string, error) {
-		c.saved = append(c.saved, rep)
-		return []string{"/dir/report.html", "/dir/report.json"}, c.saveErr
-	})
-	*c = client{t: t, base: srv.URL, idp: idp, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	dir := filepath.Join(t.TempDir(), "runs")
+	file, err := config.Default(filepath.Join(filepath.Dir(dir), "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reboot := func() {
+		rs := run.NewReports(dir, run.Setup{Settings: settings, SP: s}, clock.Now)
+		h = New(rs, configure.New(file, rs, false), base, base.Host, func(rep *suite.Report) ([]string, error) {
+			c.saved = append(c.saved, rep)
+			return []string{"/dir/report.html", "/dir/report.json"}, c.saveErr
+		})
+	}
+	reboot()
+	*c = client{t: t, base: srv.URL, idp: idp, dir: dir, reboot: reboot, handler: func() http.Handler { return h }, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	return c
 }
 
@@ -170,6 +187,9 @@ func TestAutomation(t *testing.T) {
 			}
 			login := c.signIn(idp, x)
 			ans := suite.Answers{Asked: append([]suite.Factor{}, login.Asked...), Completed: login.Completed}
+			if x.Pause > 0 {
+				ans.Pause = suite.PauseBetween
+			}
 			if code := c.json(http.MethodPost, "/api/exchanges/"+x.ID+"/answers", ans, nil); code != http.StatusNoContent {
 				t.Fatalf("%s: answers %d", s.ID, code)
 			}
@@ -177,13 +197,16 @@ func TestAutomation(t *testing.T) {
 	}
 	var rep suite.Report
 	c.json(http.MethodGet, "/api/report", nil, &rep)
-	if rep.HasNotMet || rep.Summary[suite.NotJudged] > 0 || rep.Summary[suite.Met] < 24 || rep.Summary[suite.Permissive] != 2 {
+	if rep.HasNotMet || rep.Summary[suite.NotJudged] > 0 || rep.Summary[suite.Met] < 26 {
 		t.Errorf("%+v", rep.Summary)
 	}
 }
 
 func TestPages(t *testing.T) {
 	c := setup(t)
+	if code, _, h := c.post("/reports", nil); code != http.StatusSeeOther || h.Get("Location") != "/" {
+		t.Fatalf("new report: %d", code)
+	}
 	code, body, h := c.do(http.MethodGet, "/", "", "")
 	if code != http.StatusOK || !strings.Contains(body, "S-21") || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") {
 		t.Fatalf("%d %s", code, body)
@@ -212,12 +235,16 @@ func TestPages(t *testing.T) {
 	if !strings.Contains(body, `name="choice" checked`) || !strings.Contains(body, "choose among") {
 		t.Error("the choice is not recorded")
 	}
-	if !strings.Contains(body, "R-4.2.2.1-a</td><td><span class=\"o met\">met") {
+	if !regexp.MustCompile(`R-4\.2\.2\.1-a</a> .*<span class="o met">`).MatchString(body) {
 		t.Error(body)
 	}
 	_, body, _ = c.do(http.MethodGet, "/scenarios/S-09", "", "")
 	if !strings.Contains(body, "wait 2m10s") {
 		t.Error("the wait is not shown")
+	}
+	c.post("/scenarios/S-09/attempts", nil)
+	if _, body, _ = c.do(http.MethodGet, "/scenarios/S-09", "", ""); !strings.Contains(body, "not before the first") {
+		t.Error("the step does not say where the pause goes")
 	}
 }
 
@@ -238,6 +265,34 @@ func TestQ2(t *testing.T) {
 	}
 }
 
+func TestEarlyAnswersByTheAPI(t *testing.T) {
+	c := setup(t)
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/S-03/attempts", nil, &a)
+	x := a.Exchanges[0]
+	_, _, h := c.do(http.MethodGet, x.StartURL, "", "")
+	answer := func(in map[string]any) {
+		t.Helper()
+		if code := c.json(http.MethodPost, "/api/exchanges/"+x.ID+"/answers", in, nil); code != http.StatusNoContent {
+			t.Fatal(code)
+		}
+	}
+	answer(map[string]any{"asked": []string{"password"}, "completed": []string{"password"}, "still_trying": true})
+	login, msg, relay := c.idp.SignIn(h.Get("Location"), x.Complete, 0)
+	c.post("/saml/acs", url.Values{"SAMLResponse": {msg}, "RelayState": {relay}})
+	var rep suite.Report
+	c.json(http.MethodGet, "/api/report", nil, &rep)
+	if rep.HasNotMet || rep.Summary[suite.Met] > 0 {
+		t.Errorf("judged by the early answers: %+v", rep.Summary)
+	}
+	answer(map[string]any{"asked": login.Asked, "completed": login.Completed})
+	rep = suite.Report{}
+	c.json(http.MethodGet, "/api/report", nil, &rep)
+	if rep.HasNotMet || rep.Summary[suite.Met] == 0 {
+		t.Errorf("not judged by the confirmed answers: %+v", rep.Summary)
+	}
+}
+
 // What the IdP sends is shown, never run.
 func TestUntrustedContentIsEscaped(t *testing.T) {
 	c := setup(t)
@@ -249,7 +304,11 @@ func TestUntrustedContentIsEscaped(t *testing.T) {
 	c.json(http.MethodPost, "/api/exchanges/"+a.Exchanges[0].ID+"/answers", suite.Answers{Asked: []suite.Factor{suite.Password, suite.SecondFactor}, Completed: []suite.Factor{suite.Password, suite.SecondFactor}}, nil)
 	for _, p := range []string{"/report", "/scenarios/S-03", "/"} {
 		_, body, _ := c.do(http.MethodGet, p, "", "")
-		if strings.Contains(body, "<script") {
+		ours := []string{themeJS, liveJS}
+		if p == "/report" {
+			ours = []string{themeJS, reportJS, liveJS}
+		}
+		if got := scriptsOf(t, body); !slices.Equal(got, ours) {
 			t.Errorf("%s runs what the IdP sent", p)
 		}
 		if p == "/report" && !strings.Contains(body, "alert(1)") {
@@ -382,6 +441,9 @@ func TestRestart(t *testing.T) {
 	if !strings.Contains(body, "/exchanges/"+x.ID+"/restart") {
 		t.Error("no way to restart in the page")
 	}
+	if !strings.Contains(body, "start the scenario again") {
+		t.Error("the page does not say when a restart is not enough")
+	}
 	if code, _, h := c.post("/exchanges/"+x.ID+"/restart", url.Values{"scenario": {"S-03"}}); code != http.StatusSeeOther || h.Get("Location") != "/scenarios/S-03" {
 		t.Errorf("restart: %d", code)
 	}
@@ -404,7 +466,8 @@ func TestUnsignedIsFlaggedInTheReport(t *testing.T) {
 		c.signIn(c.idp, a.Exchanges[0])
 		c.json(http.MethodPost, "/api/exchanges/"+a.Exchanges[0].ID+"/answers", suite.Answers{Asked: []suite.Factor{suite.Password}, Completed: []suite.Factor{suite.Password}}, nil)
 		_, body, _ := c.do(http.MethodGet, "/report", "", "")
-		entries, _, _ := strings.Cut(body, "<h2>Scenarios</h2>")
+		_, entries, _ := strings.Cut(body, `id="requirements"`)
+		entries, _, _ = strings.Cut(entries, `id="scenarios"`)
 		if strings.Contains(entries, "(unsigned message)") == signed {
 			t.Errorf("signed %v: wrong flag in the table of requirements", signed)
 		}
@@ -441,5 +504,20 @@ func TestMetadata(t *testing.T) {
 	c := setup(t)
 	if code, body, _ := c.do(http.MethodGet, "/saml/metadata", "", ""); code != http.StatusOK || !strings.Contains(body, c.base+"/saml/acs") {
 		t.Errorf("%d %s", code, body)
+	}
+}
+
+func TestStateOfAnExchange(t *testing.T) {
+	refused := &suite.Observation{Refusal: "wrong audience"}
+	for want, x := range map[string]*suite.Exchange{
+		"not started": {},
+		"waiting":     {Sent: clock},
+		"refused":     {Sent: clock, Response: refused, Answers: &suite.Answers{StillTrying: &yes}},
+		"abandoned":   {Sent: clock, Response: refused, Answers: &suite.Answers{StillTrying: &no, WayOut: &no}},
+		"received":    {Sent: clock, Response: arrived},
+	} {
+		if got := state(x); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
 	}
 }

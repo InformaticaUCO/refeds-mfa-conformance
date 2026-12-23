@@ -28,7 +28,7 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.EntityID != "http://localhost:8080/saml/metadata" || c.Allowance != time.Minute || !c.Declarations.General || c.Declarations.PHR ||
-		c.IdPMetadata != filepath.Join(filepath.Dir(p), "idp.xml") {
+		c.IdPMetadata != filepath.Join(filepath.Dir(p), "idp.xml") || c.RunsDir != filepath.Join(filepath.Dir(p), "runs") {
 		t.Errorf("%+v", c)
 	}
 }
@@ -99,7 +99,7 @@ func TestMetadata(t *testing.T) {
 		case "/away":
 			http.Redirect(w, r, "http://idp.example.org/", http.StatusFound)
 		case "/big":
-			_, _ = w.Write(make([]byte, maxMetadata+2))
+			_, _ = w.Write(make([]byte, MaxMetadata+2))
 		default:
 			http.NotFound(w, r)
 		}

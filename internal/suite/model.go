@@ -1,6 +1,9 @@
 package suite
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Identifiers of the profile (§4.1).
 const (
@@ -55,17 +58,55 @@ const (
 // Factors lists the valid answers to Q-1.
 var Factors = []Factor{Password, SecondFactor, PHRFactor}
 
-// Answers to Q-1 and Q-2. The pointers are nil when not answered.
+// Verification is the answer to Q-3: whether the authenticator asked for a PIN, fingerprint or face. Empty if not answered.
+type Verification string
+
+// Answers to Q-3.
+const (
+	Verified            Verification = "yes"
+	NotVerified         Verification = "no"
+	VerificationUnknown Verification = "unknown"
+)
+
+// Pause is the answer to Q-4: where the user waited in S-09. Empty if not answered.
+type Pause string
+
+// Answers to Q-4.
+const (
+	PauseBetween   Pause = "between"
+	PauseElsewhere Pause = "elsewhere" // or not sure
+)
+
+// Answers to the questions. The pointers are nil when not answered.
 type Answers struct {
 	Asked       []Factor `json:"asked"`
 	Completed   []Factor `json:"completed"`
-	Choice      bool     `json:"choice,omitempty"` // Asked are alternatives; recorded only
+	Choice      bool     `json:"choice,omitempty"` // Asked are alternatives
 	StillTrying *bool    `json:"still_trying,omitempty"`
 	WayOut      *bool    `json:"way_out,omitempty"`
+
+	Verification Verification `json:"user_verification,omitempty"` // of the phishing-resistant authenticator
+	Pause        Pause        `json:"pause,omitempty"`
 }
 
 // Abandoned says that the user stopped and no response is expected.
 func (a *Answers) Abandoned() bool { return a != nil && a.StillTrying != nil && !*a.StillTrying }
+
+// AskedBeyond says whether the IdP asked for one of fs, not counting the alternatives to the password if the user chose the password.
+// With more than one left unused, it is not sure: they may be alternatives of a second step.
+func (a *Answers) AskedBeyond(fs ...Factor) (asked, sure bool) {
+	unused := 0
+	for _, f := range a.Asked {
+		if f != Password && !slices.Contains(a.Completed, f) {
+			unused++
+		}
+	}
+	onlyPassword := len(a.Completed) > 0 && !slices.ContainsFunc(a.Completed, func(f Factor) bool { return f != Password })
+	if a.Choice && unused > 0 && onlyPassword {
+		return false, unused == 1
+	}
+	return slices.ContainsFunc(fs, func(f Factor) bool { return slices.Contains(a.Asked, f) }), true
+}
 
 // Statement is an <AuthnStatement>. AuthnInstant is the text received; Instant is nil if absent or malformed.
 type Statement struct {
@@ -95,6 +136,7 @@ type Exchange struct {
 	ForceAuthn bool         `json:"force_authn"`
 	RequestID  string       `json:"request_id,omitempty"`
 	RequestXML string       `json:"request_xml,omitempty"`
+	Restarted  bool         `json:"restarted,omitempty"` // an earlier login of this exchange was lost
 	Sent       time.Time    `json:"sent,omitzero"`
 	Received   time.Time    `json:"received,omitzero"`
 	Response   *Observation `json:"response,omitempty"`
@@ -106,6 +148,21 @@ func (x *Exchange) Finished() bool { return x.Answered() || x.Answers.Abandoned(
 
 // Answered says that there is a response that was not refused.
 func (x *Exchange) Answered() bool { return x.Response != nil && x.Response.Refusal == "" }
+
+// Effective leaves out a refused message if the tester gave up after it, because it is no response. It also says why it was refused.
+func (x *Exchange) Effective() (y *Exchange, refused string) {
+	if x.Response == nil || x.Response.Refusal == "" || !x.Answers.Abandoned() {
+		return x, ""
+	}
+	c := *x
+	c.Response = nil
+	return &c, x.Response.Refusal
+}
+
+// Settled says that nothing more is expected from the tester either. Answers from before the response may be incomplete.
+func (x *Exchange) Settled() bool {
+	return x.Finished() && x.Answers != nil && (x.Answers.StillTrying == nil || x.Answers.Abandoned())
+}
 
 // Settings of a run.
 type Settings struct {
@@ -125,7 +182,6 @@ const (
 	Met           Outcome = "met"
 	NotMet        Outcome = "not met"
 	Departs       Outcome = "departs from a recommendation"
-	Permissive    Outcome = "conforms under the permissive reading of A-1"
 	NotApplicable Outcome = "not applicable"
 	Manual        Outcome = "manual"
 	Recorded      Outcome = "recorded"

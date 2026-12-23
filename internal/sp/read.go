@@ -85,7 +85,7 @@ func (s *SP) read(o *suite.Observation, encoded, requestID string, now time.Time
 	}
 	if !o.Signed && len(assertions) > 0 { // take the time from what is signed
 		o.IssueInstant = time.Time{}
-		if t := instant(assertions[0].SelectAttrValue("IssueInstant", "")); t != nil {
+		if t := Instant(assertions[0].SelectAttrValue("IssueInstant", "")); t != nil {
 			o.IssueInstant = *t
 		}
 	}
@@ -218,7 +218,7 @@ func (s *SP) header(o *suite.Observation, r *etree.Element, requestID string) er
 	if err := atMostOne(r, assertionNS, "Issuer"); err != nil {
 		return err
 	}
-	if t := instant(r.SelectAttrValue("IssueInstant", "")); t != nil {
+	if t := Instant(r.SelectAttrValue("IssueInstant", "")); t != nil {
 		o.IssueInstant = *t
 	}
 	// Absent values are only noted here: they are refused later in an unsigned status, and the library refuses them with an
@@ -328,10 +328,10 @@ func (s *SP) conditions(a *etree.Element, requestID string, at time.Time) error 
 	if c == nil {
 		return errors.New("it has no Conditions")
 	}
-	if t := instant(c.SelectAttrValue("NotBefore", "")); t != nil && at.Before(t.Add(-saml.MaxClockSkew)) {
+	if t := Instant(c.SelectAttrValue("NotBefore", "")); t != nil && at.Before(t.Add(-saml.MaxClockSkew)) {
 		return errors.New("it is not valid yet")
 	}
-	if t := instant(c.SelectAttrValue("NotOnOrAfter", "")); t != nil && !at.Before(t.Add(saml.MaxClockSkew)) {
+	if t := Instant(c.SelectAttrValue("NotOnOrAfter", "")); t != nil && !at.Before(t.Add(saml.MaxClockSkew)) {
 		return errors.New("it has expired")
 	}
 	restrictions := children(c, assertionNS, "AudienceRestriction")
@@ -348,7 +348,7 @@ func (s *SP) conditions(a *etree.Element, requestID string, at time.Time) error 
 		if d == nil || sc.SelectAttrValue("Method", "") != bearer {
 			continue
 		}
-		t := instant(d.SelectAttrValue("NotOnOrAfter", ""))
+		t := Instant(d.SelectAttrValue("NotOnOrAfter", ""))
 		if d.SelectAttrValue("Recipient", "") == s.base.AcsURL.String() && d.SelectAttrValue("InResponseTo", "") == requestID &&
 			t != nil && at.Before(t.Add(saml.MaxClockSkew)) {
 			return nil
@@ -363,7 +363,7 @@ func statements(a *etree.Element) (out []suite.Statement) {
 			Assertion: a.SelectAttrValue("ID", ""), ClassRefs: []string{},
 			AuthnInstant: el.SelectAttrValue("AuthnInstant", ""),
 		}
-		st.Instant = instant(st.AuthnInstant)
+		st.Instant = Instant(st.AuthnInstant)
 		for _, c := range children(el, assertionNS, "AuthnContext") {
 			for _, r := range children(c, assertionNS, "AuthnContextClassRef") {
 				st.ClassRefs = append(st.ClassRefs, r.Text())
@@ -482,7 +482,8 @@ func first(el *etree.Element, ns, tag string) *etree.Element {
 	return nil
 }
 
-func instant(s string) *time.Time {
+// Instant parses a time of SAML as the SP does. It is nil if absent or malformed.
+func Instant(s string) *time.Time {
 	var t saml.RelaxedTime
 	if s == "" || t.UnmarshalText([]byte(s)) != nil {
 		return nil

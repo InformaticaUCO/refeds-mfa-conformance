@@ -91,8 +91,9 @@ func (l *Login) Has(id string) bool { return slices.Contains(l.Contexts, id) }
 func Stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05Z") }
 
 type session struct {
-	first time.Time
-	done  []suite.Factor
+	first    time.Time
+	done     []suite.Factor
+	verified bool // the authenticator asked for a PIN, fingerprint or face
 }
 
 // IdP is one IdP with one browser.
@@ -110,11 +111,17 @@ type IdP struct {
 	SignNothing    bool
 	Encrypt        *x509.Certificate
 	SPEntity, ACS  string
+	Entity         string // entity ID of this IdP
 	key            *rsa.PrivateKey
 	cert           *x509.Certificate
 	session        session
 	n              int
 	KeepTimeForced bool // a forced authentication keeps the earlier time
+
+	Passwordless bool          // the authenticator is asked for first, and the password only if it is not enough
+	Touch        bool          // the authenticator of the user asks for no PIN, fingerprint or face
+	TrustTouch   bool          // breach: such an authenticator counts as two factors
+	PauseFirst   time.Duration // that the user makes before the first factor
 }
 
 var (
@@ -138,7 +145,7 @@ func Pair(cn string) (*rsa.PrivateKey, *x509.Certificate) {
 // New makes a conforming IdP.
 func New(clock *Clock, spEntity, acs string) *IdP {
 	keyOnce.Do(func() { theKey, theCert = Pair("idp") })
-	return &IdP{Clock: clock, SPEntity: spEntity, ACS: acs, key: theKey, cert: theCert}
+	return &IdP{Entity: EntityID, Clock: clock, SPEntity: spEntity, ACS: acs, key: theKey, cert: theCert}
 }
 
 // UseAnotherKey signs from now on with a key that is not in the metadata.
@@ -157,7 +164,7 @@ func (p *IdP) RenewCertificate() {
 // Metadata of the IdP.
 func (p *IdP) Metadata() []byte {
 	return fmt.Appendf(nil, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="%s"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" errorURL="https://idp.example.org/error"><KeyDescriptor use="signing"><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data><X509Certificate>%s</X509Certificate></X509Data></KeyInfo></KeyDescriptor><SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="%s"/></IDPSSODescriptor></EntityDescriptor>`,
-		EntityID, base64.StdEncoding.EncodeToString(p.cert.Raw), SSO)
+		p.Entity, base64.StdEncoding.EncodeToString(p.cert.Raw), SSO)
 }
 
 func (p *IdP) now() time.Time { return p.Clock.Now().Add(p.Offset) }
@@ -192,8 +199,9 @@ func (p *IdP) SignIn(redirect string, do []suite.Factor, pause time.Duration) (l
 
 func (p *IdP) authenticate(l *Login, do []suite.Factor, pause time.Duration) {
 	var now []suite.Factor // done, as far as this request is concerned
+	verified := false
 	if !l.Force {
-		now = slices.Clone(p.session.done)
+		now, verified = slices.Clone(p.session.done), p.session.verified
 	}
 	ask := func(f suite.Factor) {
 		if slices.Contains(now, f) || slices.Contains(p.Skip, f) {
@@ -201,6 +209,8 @@ func (p *IdP) authenticate(l *Login, do []suite.Factor, pause time.Duration) {
 		}
 		if len(l.Completed) > 0 {
 			p.Clock.Advance(pause)
+		} else if len(l.Asked) == 0 {
+			p.Clock.Advance(p.PauseFirst)
 		}
 		p.Clock.Advance(time.Second)
 		l.Asked = append(l.Asked, f)
@@ -213,27 +223,37 @@ func (p *IdP) authenticate(l *Login, do []suite.Factor, pause time.Duration) {
 			p.session.first = p.now()
 		}
 		p.session.done = append(p.session.done, f)
+		if f == suite.PHRFactor && !p.Touch {
+			verified, p.session.verified = true, true
+		}
+	}
+	hasPHR := func() bool {
+		return slices.Contains(now, suite.PHRFactor) && (slices.Contains(now, suite.Password) || verified || p.TrustTouch)
 	}
 
-	ask(suite.Password)
+	if p.Passwordless && !slices.Contains(now, suite.Password) && slices.Contains(do, suite.PHRFactor) {
+		ask(suite.PHRFactor)
+	}
+	if !hasPHR() && (len(l.Contexts) > 0 || !slices.Contains(now, suite.PHRFactor)) {
+		ask(suite.Password)
+	}
 	wantGeneral, wantPHR := l.Has(suite.GeneralID) && (!p.NoGeneral || !p.NoPHR), l.Has(suite.PHRID) && !p.NoPHR
 	switch {
 	case wantPHR && !wantGeneral:
 		ask(suite.PHRFactor)
-	case wantGeneral && !slices.Contains(now, suite.PHRFactor) && !slices.Contains(now, suite.SecondFactor) && !p.Remembered:
+	case wantGeneral && !hasPHR() && !slices.Contains(now, suite.SecondFactor) && !p.Remembered:
 		if p.NoGeneral || slices.Contains(do, suite.PHRFactor) {
 			ask(suite.PHRFactor)
 		} else {
 			ask(suite.SecondFactor)
 		}
 	}
-	hasPHR := slices.Contains(now, suite.PHRFactor)
 	switch {
-	case len(l.Contexts) == 0 && slices.Contains(now, suite.Password):
+	case len(l.Contexts) == 0 && (slices.Contains(now, suite.Password) || slices.Contains(now, suite.PHRFactor)):
 		l.Assert(Single)
-	case wantGeneral && (hasPHR || slices.Contains(now, suite.SecondFactor) || p.Remembered):
+	case wantGeneral && (hasPHR() || slices.Contains(now, suite.Password) && (slices.Contains(now, suite.SecondFactor) || p.Remembered)):
 		l.Assert(suite.GeneralID)
-	case wantPHR && hasPHR:
+	case wantPHR && hasPHR():
 		l.Assert(suite.PHRID)
 	default:
 		l.Fail(suite.StatusNoAuthnContext)
@@ -249,7 +269,7 @@ func (p *IdP) message(l *Login) string {
 		second = `<samlp:StatusCode Value="` + l.Second + `"/>`
 	}
 	check(doc.ReadFromString(fmt.Sprintf(`<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="r%d" Version="2.0" InResponseTo="%s" Destination="%s" IssueInstant="%s"><saml:Issuer>%s</saml:Issuer><samlp:Status><samlp:StatusCode Value="%s">%s</samlp:StatusCode></samlp:Status></samlp:Response>`,
-		p.n, l.RequestID, p.ACS, Stamp(now), EntityID, l.Status, second)))
+		p.n, l.RequestID, p.ACS, Stamp(now), p.Entity, l.Status, second)))
 	r := doc.Root()
 	if len(l.Statements) > 0 {
 		r.AddChild(p.assertion(l, now))
@@ -305,7 +325,7 @@ func (p *IdP) assertion(l *Login, now time.Time) *etree.Element {
 	}
 	d := etree.NewDocument()
 	check(d.ReadFromString(fmt.Sprintf(`<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="a%d" Version="2.0" IssueInstant="%s"><saml:Issuer>%s</saml:Issuer><saml:Subject><saml:NameID>user</saml:NameID><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="%s" Recipient="%s" NotOnOrAfter="%s"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="%s" NotOnOrAfter="%s"><saml:AudienceRestriction><saml:Audience>%s</saml:Audience></saml:AudienceRestriction></saml:Conditions>%s</saml:Assertion>`,
-		p.n, Stamp(now), EntityID, l.RequestID, p.ACS, Stamp(now.Add(5*time.Minute)), Stamp(now.Add(-time.Minute)), Stamp(now.Add(5*time.Minute)), p.SPEntity, sts)))
+		p.n, Stamp(now), p.Entity, l.RequestID, p.ACS, Stamp(now.Add(5*time.Minute)), Stamp(now.Add(-time.Minute)), Stamp(now.Add(5*time.Minute)), p.SPEntity, sts)))
 	return d.Root()
 }
 
@@ -318,6 +338,9 @@ func (p *IdP) sign(el *etree.Element) *etree.Element {
 	s.InsertChildAt(1, sig)
 	return s
 }
+
+// FreshBrowser forgets the session.
+func (p *IdP) FreshBrowser() { p.session = session{} }
 
 // SessionStart is the time of the first factor of the session.
 func (p *IdP) SessionStart() time.Time { return p.session.first }

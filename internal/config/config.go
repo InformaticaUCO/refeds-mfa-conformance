@@ -11,78 +11,107 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"math/big"
 	"net"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/crewjam/saml"
-	"github.com/crewjam/saml/samlsp"
 
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
 )
 
-const maxMetadata = 10 << 20
+// MaxMetadata is the size limit of the metadata of the IdP.
+const MaxMetadata = 10 << 20
 
 // Config is the content of the file. Relative paths start at its directory.
 type Config struct {
-	Listen       string             `json:"listen"`
-	BaseURL      string             `json:"base_url"`
-	EntityID     string             `json:"entity_id"`
-	IdPMetadata  string             `json:"idp_metadata"`
-	IdPEntityID  string             `json:"idp_entity_id"`
-	KeyFile      string             `json:"key_file"`
-	CertFile     string             `json:"certificate_file"`
-	SignRequests bool               `json:"sign_requests"`
-	Declarations suite.Declarations `json:"declarations"`
-	Tolerance    string             `json:"clock_tolerance"`
-	ReportDir    string             `json:"report_dir"`
+	Listen       string             `json:"listen,omitzero"`
+	BaseURL      string             `json:"base_url,omitzero"`
+	EntityID     string             `json:"entity_id,omitzero"`
+	IdPMetadata  string             `json:"idp_metadata,omitzero"`
+	IdPEntityID  string             `json:"idp_entity_id,omitzero"`
+	KeyFile      string             `json:"key_file,omitzero"`
+	CertFile     string             `json:"certificate_file,omitzero"`
+	SignRequests bool               `json:"sign_requests,omitzero"`
+	Declarations suite.Declarations `json:"declarations,omitzero"`
+	Tolerance    string             `json:"clock_tolerance,omitzero"`
+	ReportDir    string             `json:"report_dir,omitzero"`
 
 	Base      *url.URL      `json:"-"`
 	Allowance time.Duration `json:"-"`
+	RunsDir   string        `json:"-"` // of the saved reports, beside the file
+
+	path string
+}
+
+func defaults() *Config {
+	return &Config{Listen: "127.0.0.1:8642", KeyFile: "sp-key.pem", CertFile: "sp-cert.pem", Tolerance: "60s", ReportDir: "report"}
+}
+
+// Default is the configuration of a file that does not exist yet.
+func Default(path string) (*Config, error) {
+	c := defaults()
+	c.BaseURL = "http://localhost:8642"
+	return c, c.prepare(path)
+}
+
+func decode(path string, c *Config) error {
+	f, err := os.Open(path) //nolint:gosec // the operator names the file
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	d := json.NewDecoder(f)
+	d.DisallowUnknownFields()
+	if err := d.Decode(c); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
 }
 
 // Load reads and checks the file, and makes its paths absolute.
 func Load(path string) (*Config, error) {
+	c := defaults()
+	if err := decode(path, c); err != nil {
+		return nil, err
+	}
+	if err := c.prepare(path); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Config) prepare(path string) error {
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	f, err := os.Open(path) //nolint:gosec // the operator names the file
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	c := &Config{Listen: "127.0.0.1:8642", KeyFile: "sp-key.pem", CertFile: "sp-cert.pem", Tolerance: "60s", ReportDir: "report"}
-	d := json.NewDecoder(f)
-	d.DisallowUnknownFields()
-	if err := d.Decode(c); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
+	c.path = path
 	if c.Base, err = url.Parse(strings.TrimSuffix(c.BaseURL, "/")); err != nil || c.Base.Host == "" || c.Base.Path != "" ||
 		c.Base.Scheme != "http" && c.Base.Scheme != "https" {
-		return nil, fmt.Errorf("base_url: %q is not an http or https URL without a path", c.BaseURL)
+		return fmt.Errorf("base_url: %q is not an http or https URL without a path", c.BaseURL)
 	}
 	if c.EntityID == "" {
 		c.EntityID = c.Base.JoinPath("saml", "metadata").String()
 	}
-	if c.Allowance, err = time.ParseDuration(c.Tolerance); err != nil || c.Allowance < 0 {
-		return nil, fmt.Errorf("clock_tolerance: %q is not a duration such as \"60s\"", c.Tolerance)
+	if c.Allowance, err = ParseTolerance(c.Tolerance); err != nil {
+		return fmt.Errorf("clock_tolerance: %w", err)
 	}
 	dir := filepath.Dir(path)
+	c.RunsDir = within(dir, "runs")
 	for _, p := range []*string{&c.KeyFile, &c.CertFile, &c.ReportDir} {
 		*p = within(dir, *p)
 	}
 	if c.IdPMetadata != "" && !isURL(c.IdPMetadata) {
 		c.IdPMetadata = within(dir, c.IdPMetadata)
 	}
-	return c, nil
+	return nil
 }
 
 func within(dir, p string) string {
@@ -101,69 +130,64 @@ func (c *Config) Exposed() bool {
 	return err != nil || host != "localhost" && (ip == nil || !ip.IsLoopback())
 }
 
+// ParseTolerance reads a clock tolerance. Some scenarios wait more than twice this time, so a very long one is a mistake.
+func ParseTolerance(s string) (time.Duration, error) {
+	d, err := time.ParseDuration(s)
+	if err != nil || d < 0 || d > 24*time.Hour {
+		return 0, fmt.Errorf("not a duration such as 60s, of 24h at most: %q", s)
+	}
+	return d, nil
+}
+
+// FormatTolerance writes it as in the examples: 60s and not 1m0s.
+func FormatTolerance(d time.Duration) string {
+	return strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + "s"
+}
+
 // Metadata reads the metadata of the IdP from its file or URL.
 func (c *Config) Metadata(ctx context.Context) (*saml.EntityDescriptor, error) {
-	if c.IdPMetadata == "" {
-		return nil, errors.New("idp_metadata: missing")
-	}
-	b, err := c.readMetadata(ctx)
+	b, err := c.RawMetadata(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("idp_metadata: %w", err)
 	}
-	if len(b) > maxMetadata {
-		return nil, fmt.Errorf("idp_metadata: larger than %d MiB", maxMetadata>>20)
-	}
-	var e *saml.EntityDescriptor
-	if c.IdPEntityID != "" {
-		e, err = samlsp.ParseMetadataByEntityID(b, c.IdPEntityID)
-	} else {
-		e, err = samlsp.ParseMetadata(b)
-	}
+	e, err := ParseMetadata(b, c.IdPEntityID)
 	if err != nil {
 		return nil, fmt.Errorf("idp_metadata: %w", err)
 	}
 	return e, nil
 }
 
-func (c *Config) readMetadata(ctx context.Context) ([]byte, error) {
-	if !isURL(c.IdPMetadata) {
-		f, err := os.Open(c.IdPMetadata)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = f.Close() }()
-		return io.ReadAll(io.LimitReader(f, maxMetadata+1))
+// MetadataURL is the address in idp_metadata, empty if it is a file.
+func (c *Config) MetadataURL() string {
+	if isURL(c.IdPMetadata) {
+		return c.IdPMetadata
 	}
-	// The keys to trust come from here, so it has to be https, or this same machine.
-	safe := func(u *url.URL) error {
-		if ip := net.ParseIP(u.Hostname()); u.Scheme == "https" || u.Hostname() == "localhost" || ip != nil && ip.IsLoopback() {
-			return nil
-		}
-		return fmt.Errorf("%s is not https", u.Redacted())
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.IdPMetadata, nil)
-	if err != nil {
-		return nil, err
-	}
-	if err := safe(req.URL); err != nil {
-		return nil, err
-	}
-	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if len(via) > 5 {
-			return errors.New("too many redirects")
-		}
-		return safe(r.URL)
-	}}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("the server answered %s", resp.Status)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxMetadata+1))
+	return ""
 }
+
+// RawMetadata reads what idp_metadata names, with all its entities.
+func (c *Config) RawMetadata(ctx context.Context) ([]byte, error) {
+	if c.IdPMetadata == "" {
+		return nil, errors.New("missing")
+	}
+	if isURL(c.IdPMetadata) {
+		return Fetch(ctx, c.IdPMetadata)
+	}
+	return ReadMetadata(c.IdPMetadata)
+}
+
+// ReadMetadata reads a file of metadata, with the same size limit as an address.
+func ReadMetadata(path string) ([]byte, error) {
+	f, err := os.Open(path) //nolint:gosec // the operator names the file
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return readAll(f)
+}
+
+// Dir is the directory of the configuration file.
+func (c *Config) Dir() string { return filepath.Dir(c.path) }
 
 // KeyPair reads the key and the certificate of the SP, or makes them if neither file exists.
 func (c *Config) KeyPair() (*rsa.PrivateKey, *x509.Certificate, error) {

@@ -20,9 +20,10 @@ import (
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
 )
 
-// SP speaks SAML to one IdP.
+// SP speaks SAML to one IdP. It is never changed.
 type SP struct {
 	options Options
+	idpXML  []byte
 	base    saml.ServiceProvider
 	key     *rsa.PrivateKey
 	certs   []*x509.Certificate
@@ -69,9 +70,19 @@ func (o Options) MetadataXML() ([]byte, error) {
 	return append([]byte(xml.Header), b...), err
 }
 
-// New checks that the metadata of the IdP is enough to work with.
+// New checks that the metadata of the IdP is enough to work with. Without an IdP, the SP only gives its own metadata.
 func New(o Options) (*SP, error) {
 	s := &SP{options: o, key: o.Key, sign: o.signs(), base: o.provider()}
+	if o.IdP == nil {
+		return s, nil
+	}
+	if len(o.IdP.IDPSSODescriptors) == 0 {
+		return nil, errors.New("the metadata is not of an IdP")
+	}
+	var err error
+	if s.idpXML, err = xml.Marshal(o.IdP); err != nil {
+		return nil, fmt.Errorf("metadata of the IdP: %w", err)
+	}
 	for _, d := range o.IdP.IDPSSODescriptors {
 		for _, k := range d.KeyDescriptors {
 			if k.Use != "signing" && k.Use != "" {
@@ -100,6 +111,33 @@ func New(o Options) (*SP, error) {
 	return s, nil
 }
 
+// With returns the same SP for another IdP.
+func (s *SP) With(idp *saml.EntityDescriptor, signRequests bool) (*SP, error) {
+	o := s.options
+	o.IdP, o.SignRequests = idp, signRequests
+	return New(o)
+}
+
+// IdP is the entity ID of the IdP, empty if there is none.
+func (s *SP) IdP() string {
+	if s.options.IdP == nil {
+		return ""
+	}
+	return s.options.IdP.EntityID
+}
+
+// IdPDescriptor is the parsed metadata of the IdP, nil if there is none.
+func (s *SP) IdPDescriptor() *saml.EntityDescriptor { return s.options.IdP }
+
+// IdPMetadata has only the IdP, even if it came with others.
+func (s *SP) IdPMetadata() []byte { return s.idpXML }
+
+// Signs says that the requests are signed, whoever asked for it.
+func (s *SP) Signs() bool { return s.sign }
+
+// SignRequests says that the operator asked for signed requests. The IdP may ask for them too.
+func (s *SP) SignRequests() bool { return s.options.SignRequests }
+
 func (s *SP) endpoint() (location, binding string) {
 	for _, b := range []string{saml.HTTPRedirectBinding, saml.HTTPPostBinding} {
 		if l := s.base.GetSSOBindingLocation(b); l != "" {
@@ -111,6 +149,9 @@ func (s *SP) endpoint() (location, binding string) {
 
 // ErrorURL of the metadata of the IdP.
 func (s *SP) ErrorURL() string {
+	if s.options.IdP == nil {
+		return ""
+	}
 	for _, d := range s.base.IDPMetadata.IDPSSODescriptors {
 		if d.ErrorURL != "" {
 			return d.ErrorURL
@@ -118,6 +159,12 @@ func (s *SP) ErrorURL() string {
 	}
 	return ""
 }
+
+// EntityID of the SP.
+func (s *SP) EntityID() string { return s.options.EntityID }
+
+// ACS is the address that receives the responses.
+func (s *SP) ACS() string { return s.options.ACS.String() }
 
 // Metadata of the SP, to register it at the IdP.
 func (s *SP) Metadata() ([]byte, error) { return s.options.MetadataXML() }

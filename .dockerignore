@@ -2,5 +2,8 @@
 config.json
 sp-*.pem
 report
+runs
 data
 sp-metadata.xml
+idp-metadata-uploaded.xml
+.*.tmp

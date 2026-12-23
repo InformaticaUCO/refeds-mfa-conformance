@@ -44,26 +44,56 @@ You need Go 1.27.5 or later. The suite automates no page of the IdP.
 
 ```sh
 go build ./cmd/refeds-mfa-conformance
-cp config.example.json config.json   # and edit it
-./refeds-mfa-conformance -config config.json
+./refeds-mfa-conformance
 ```
 
-1. Register the SP at the IdP. This prints its metadata, and makes its key and certificate if there
-   are none. A run serves the same at `<base_url>/saml/metadata`.
-
-   ```sh
-   ./refeds-mfa-conformance -config config.json -metadata > sp-metadata.xml
-   ```
-
-2. Open `base_url` in one browser and use another, or a private window, as the browser of the
-   user. Each scenario says what to do there and gives the address to open.
-3. After each exchange, answer what the IdP asked for. The suite cannot see it, and without
-   the answer nothing is judged.
+1. Open <http://localhost:8642>. The first time, it asks for what it needs: it gives the metadata of the
+   SP to register at the IdP, and takes the metadata of the IdP, what can be tested and a few options.
+   It saves them in `config.json`, in the current directory. Change them later in “Configuration”.
+2. In the home page, choose “New report”, or “Continue” in a saved one. Use another
+   browser, or a private window, as the browser of the user. Each scenario says what to do there and
+   gives the address to open, with a button to copy it.
+3. The home page shows the progress and the next scenario. The page of a scenario shows only what is
+   due: start, open the address, wait, or answer what the IdP asked for. The suite cannot see that,
+   and without the answer nothing is judged. Earlier answers can be corrected.
+   The pages change by themselves when something happens, and say so if they lose the connection. They
+   never change a form that you are filling in. Without JavaScript, reload them.
    If a response is refused, the exchange goes on waiting for a valid one. Each exchange sends
-   its request only once: if the login is lost, restart the exchange in the page of the scenario.
-4. Stop the suite with Ctrl+C. It writes `report.html` and `report.json` in `report_dir`.
+   its request only once: if the login is lost, restart the exchange in the page of the scenario. If the
+   user had completed something in it, start the scenario again with a fresh browser instead: the IdP may
+   not ask for it again, and then a restarted exchange is not judged.
+4. Stop the suite with Ctrl+C. It writes `report.html` and `report.json` of the open report in
+   `report_dir`. If none is open, it writes nothing. The home page also has both files to download,
+   without stopping.
 
-The run is kept only in memory: stopping the suite ends it.
+### Saved reports
+
+Every change is saved at once in `runs/`, next to the configuration file, with one file per report.
+Stop the suite whenever you want and continue later, even in the middle of a login: if the response
+arrives before you continue its report, continue it and reload that page.
+
+- Only one suite at a time can use a directory: a second one refuses to start, with exit code 2. The lock of
+  the first ends with it, even if it is killed. To run two, put each configuration in its own directory.
+  On Windows, and on file systems without locks, there is only a warning at the start: do not start two.
+- A new report deletes no other. To delete one, delete its file while it is not open.
+- If a change cannot be saved, it is not made, and no request is sent to the IdP.
+- Each report keeps its own configuration: the IdP with its metadata, the declarations, the clock
+  tolerance and whether the requests are signed. A new report starts from the last one saved, and a report
+  that continues uses its own, even if the last one is for another IdP.
+- A change in “Configuration” also applies to the open report, which is judged again. If the last attempt at
+  a scenario does not fit the new declarations or tolerance, because its requests or waits would be others,
+  it stays in the file but does not count, and the pages say so and ask to repeat the scenario. If it had
+  something “not met”, the report has a warning, and `left_out_not_met` in the JSON of the scenario, although
+  `has_not_met` and the exit code no longer count it.
+- A report never changes its IdP. If you configure another one, the open report closes. It can continue later.
+- A report cannot continue if the entity ID of the SP or the address that receives the responses changed,
+  or if its file is damaged or has a later version. The home page says why, and the file is left as it is.
+- The answers of an older report may lack whether the authenticator asked for a PIN, fingerprint or face, or where the
+  pause of S-09 was. What depends on that is not judged until you answer in the page of the scenario. There is no need to repeat it.
+- The files of the first version have no metadata, so they continue only while their IdP is the configured one.
+
+> The files hold personal data of the test users and whole SAML messages. Only their owner can read
+> them, but they are not encrypted. Do not publish them, and delete them when you no longer need them.
 
 What the SP supports:
 
@@ -75,17 +105,38 @@ The metadata always publishes the key for both uses, signing and encryption.
 
 ### Configuration
 
+The web edits `idp_metadata`, `idp_entity_id`, `sign_requests`, `declarations` and `clock_tolerance`, and
+applies them without a restart. It checks everything before it writes, and keeps the other fields. A file
+that you upload goes to `idp-metadata-uploaded.xml`, next to the configuration.
+
+The other fields can only be changed in the file, because a page that changed them could write anywhere on
+the machine or break the registration of the SP. Restart the suite after editing it.
+
+With `-allow-remote`, the web cannot change the configuration at all, and the file has to name the metadata
+of the IdP.
+
+To use another file, or none of the web, start from the example:
+
+```sh
+cp config.example.json config.json   # and edit it
+./refeds-mfa-conformance -config config.json
+./refeds-mfa-conformance -config config.json -metadata > sp-metadata.xml
+```
+
+The last command prints the metadata of the SP, and makes its key and certificate if there are none. A file
+named with `-config` has to exist, so that a mistyped path is not taken for a first start.
+
 | Field | Meaning | Default |
 |---|---|---|
-| `base_url` | Address of the suite as the browser of the user sees it, without a path | Required |
-| `idp_metadata` | File or `https` URL. Its signature is not checked | Required, except for `-metadata` |
+| `base_url` | Address of the suite as the browser of the user sees it, without a path | Required in the file. `http://localhost:8642` without one |
+| `idp_metadata` | File or `https` URL. Its signature is not checked | Without it, the web asks for it |
 | `idp_entity_id` | Which IdP, if the metadata has several | |
 | `listen` | Address and port to listen on | `127.0.0.1:8642` |
 | `entity_id` | Entity ID of the SP | `<base_url>/saml/metadata` |
 | `key_file`, `certificate_file` | RSA key and certificate of the SP, in PEM. Made if neither exists | `sp-key.pem`, `sp-cert.pem` |
 | `sign_requests` | Sign the requests even if the metadata of the IdP does not ask for it | `false` |
 | `declarations` | What the IdP offers and what the test users can do | All `false` |
-| `clock_tolerance` | Difference allowed between the clocks. Some scenarios wait twice this time plus 10 s | `60s` |
+| `clock_tolerance` | Difference allowed between the clocks, of 24 h at most. Some scenarios wait twice this time plus 10 s | `60s` |
 | `report_dir` | Where to write the report | `report` |
 
 The entity ID and the address that receives the responses, `<base_url>/saml/acs`, come from
@@ -109,16 +160,34 @@ The declarations decide which scenarios are available and which requirements are
 
 ## Read the report
 
-| Outcome | Meaning |
+`report.html` is a single file that opens without a network. It has five tabs:
+
+| Tab | Content |
 |---|---|
-| Met | No breach was found. If the requirement is only partly observable, that is all it says |
-| Not met | Breach of a MUST or MUST NOT |
-| Departs from a recommendation | Failure in a SHOULD or SHOULD NOT |
-| Conforms under the permissive reading of A-1 | General MFA was asserted with the second factor skipped on a remembered device. [A-1](docs/requirements.md#a-1) explains why this is debatable |
-| Not applicable | The declarations rule it out |
-| Manual | An SP cannot see it: check it by other means |
-| Recorded | For information |
-| *Not judged* | No verdict yet, with the reason. It is never a pass |
+| Summary | The overall state, the problems found, the most serious first, and what is still to be judged and how |
+| Requirements | The result of each requirement, with the scenarios behind it |
+| Scenarios | What each one tests, what happened and the messages as they were received |
+| Manual checks | What an SP cannot see |
+| Settings | The declarations and the clock tolerance |
+
+A problem groups the results with the same cause, so one problem may affect several requirements. Open
+it to see what was requested, what the user did, what the IdP answered and what it must or should do.
+
+The tab and the filters are kept in the address. Without JavaScript the tabs are sections of one
+page, without filters. Printing includes everything, also what is filtered out.
+
+Every page is light. Choose dark, or the theme of the system, at the top: the browser remembers it.
+Printing is always light.
+
+| Status | Meaning |
+|---|---|
+| Not met | The IdP breaks an obligation of the profile (MUST or MUST NOT). Fix it and repeat the scenarios |
+| Recommendation not followed | Allowed, but the profile advises against it (SHOULD or SHOULD NOT). In the JSON, `departs from a recommendation` |
+| Not judged | No result yet, with the reason. It is never a pass |
+| Met | Tested, and nothing against it was seen. If the requirement is only partly observable, that is all it says |
+| For information | A fact, neither good nor bad. In the JSON, `recorded` |
+| Not applicable | The IdP or the test users lack it, according to the declarations. Some manual checks can be so too |
+| Manual | The suite cannot see it: check it by other means |
 
 If several scenarios settle a requirement, the worst result counts. If a scenario is repeated,
 only the last attempt counts, and the report says how many there were.
@@ -127,8 +196,8 @@ Many IdPs do not sign their errors. An unsigned one is judged if it names the Id
 it answers, and the report marks its verdicts with “unsigned message”: nothing proves that the
 IdP sent it.
 
-The exit code is 1 if something is not met, 2 if the suite could not run and 0 otherwise, even
-if there are requirements not judged. The JSON report has the same in `has_not_met` and
+The exit code is 1 if something is not met in the open report, 2 if the suite could not run and 0
+otherwise, even if there are requirements not judged or no report is open. The JSON report has the same in `has_not_met` and
 `summary`.
 
 ## Automate it
@@ -136,17 +205,41 @@ if there are requirements not judged. The JSON report has the same in `has_not_m
 Everything in the pages is also in a JSON API, so that another project can drive the login pages
 of its IdP with its own browser automation.
 
+No report is open when the suite starts. The first attempt makes a new one, so an automated run always
+starts clean unless it continues a saved report.
+
 | Request | Use |
 |---|---|
+| `GET /api/reports` | List the saved reports, the newest first: `id`, `idp`, `created`, `updated`, `done` of `scenarios`, `open` and, if it cannot continue, `problem` |
+| `POST /api/reports` | Make a new report and open it |
+| `POST /api/reports/{id}/continue` | Open a saved report. 409 if it cannot continue |
+| `GET /api/configuration` | The configuration of the open report or, if none is open, that of new ones. `ready` says if there is an IdP |
+| `POST /api/configuration` | Change it: see below |
 | `GET /api/scenarios` | List the scenarios, with the declarations each one lacks |
 | `GET /api/scenarios/{id}` | One scenario and its result so far |
 | `POST /api/scenarios/{id}/attempts` | Start a scenario. Returns its exchanges |
-| `GET /api/exchanges/{id}` | State: `not started`, `waiting`, `received`, `refused` (still waiting for a valid response) or `abandoned` |
+| `GET /api/exchanges/{id}` | State: `not started`, `waiting`, `received`, `refused` (still waiting for a valid response) or `abandoned`, also after a refused one |
 | `POST /api/exchanges/{id}/answers` | Answer the questions |
-| `POST /api/exchanges/{id}/restart` | Forget the request of an exchange that is still waiting |
+| `POST /api/exchanges/{id}/restart` | Forget the request of an exchange that is still waiting, and mark it as `restarted`. If the user had completed something, start the scenario again with a new profile instead: unless the IdP asks for everything again, a restarted exchange is not judged |
 | `GET /api/report` | The report so far, with `has_not_met` and `summary` |
-| `POST /api/report` | Write the report files now. Returns their paths, `has_not_met` and `summary` |
-| `POST /api/reset` | Forget all the attempts. It does not write the report first |
+| `POST /api/report` | Write the report files now. Returns their paths, `has_not_met` and `summary`. 409 if no report is open |
+| `POST /api/reset` | Delete all the attempts of the open report, also from its saved file. It does not write the report first |
+
+An exchange of a saved report that is not open answers 409 until the report continues.
+
+An automated run needs no wizard if `config.json` names the metadata of the IdP. To change the configuration,
+send only the fields to change:
+
+```json
+{"idp_metadata": "https://idp.example.org/metadata", "declarations": {"D-1": true, "D-4": true}, "clock_tolerance": "60s", "sign_requests": false}
+```
+
+- `idp_metadata` has to be an address, which is fetched now. To send the metadata itself, use
+  `idp_metadata_xml` instead. If it has several IdPs, add `idp_entity_id`.
+- A declaration that is missing in `declarations` is false.
+- 400 if something is not valid, with the reason of each field in `fields` and, if you have to choose an IdP,
+  the list in `idps`. 403 with `-allow-remote`. Nothing changes in either case.
+- If it was open, a report of another IdP closes, and `closed_report` has its ID.
 
 For each exchange, in order:
 
@@ -157,7 +250,7 @@ For each exchange, in order:
    the same one for all its exchanges. S-18 and S-19 need a profile in which the device was
    remembered before.
 3. Complete the factors in `complete` if the IdP asks for them, and decline any other. If there
-   is `pause_seconds`, wait that long between the two factors.
+   is `pause_seconds`, complete the first factor at once and wait that long before the second.
 4. Send the answers:
 
    ```json
@@ -170,14 +263,27 @@ For each exchange, in order:
    - A factor enrolled and used during the login counts as that factor.
    - A passkey is `phishing-resistant`, also after a password.
    - If the IdP let the user choose, put all it offered in `asked` and the one used in `completed`,
-     and add `"choice": true`. It is recorded and changes no result.
+     and add `"choice": true`. In S-18 and S-19, what was offered instead of the password is then not taken
+     for a second factor asked for. In the other scenarios it changes no result.
 
-   If no response arrived, add `"still_trying": false` and `"way_out"`, which says if the page of the
+   Two more fields are optional. They are ignored where they do not matter, and 400 if the value is unknown:
+
+   - `user_verification`: whether the phishing-resistant authenticator asked for a PIN, fingerprint or face: `yes`, `no` or
+     `unknown`. It matters if no password was completed: without a PIN, fingerprint or face, it is a single factor.
+   - `pause`: where the pause of S-09 was: `between` the factors or `elsewhere`, also if you are not sure.
+
+   What depends on one that is missing is not judged, and `not_judged` says why.
+
+   If no valid response arrived, a refused one included, add `"still_trying": false` and `"way_out"`, which says if the page of the
    IdP offered any way forward or back. An exception or a dead-end page without a link back to the
    service is `"way_out": false`.
 
+   To confirm the answers once a valid response has arrived, send them without `still_trying` and `way_out`.
+   Those with either of them, sent before or after the response, are not judged: `GET /api/exchanges/{id}`
+   then gives the state `received`, and `exchange.answers.still_trying` is `true`.
+
 The API gives the result at any time, so there is no need for the exit code. Stopping the suite with
-SIGTERM also writes the report.
+SIGTERM also writes the open report.
 
 ## Docker
 
@@ -186,8 +292,11 @@ docker build -t refeds-mfa-conformance .
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8642:8642 -v "$PWD/data:/data" refeds-mfa-conformance
 ```
 
-`data/` holds `config.json`, with `listen` set to `0.0.0.0:8642`. The image runs with
-`-allow-remote`, so publish the port only on `127.0.0.1`.
+`data/` holds `config.json`, which you have to write from `config.example.json` with `listen` set to
+`0.0.0.0:8642`, and the saved reports in
+`data/runs/`, which outlive the container. The image runs with
+`-allow-remote`, so publish the port only on `127.0.0.1`. The web makes and continues reports, but
+does not change the configuration.
 
 ## Development
 

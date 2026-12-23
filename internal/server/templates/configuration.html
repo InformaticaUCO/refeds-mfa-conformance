@@ -1,0 +1,93 @@
+{{define "error"}}{{with .}}<span class="error">{{.}}</span>{{end}}{{end}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuration · REFEDS MFA conformance</title>
+<script>{{themeScript}}</script>
+<style>
+{{css "base.css"}}{{css "configuration.css"}}</style>
+</head>
+<body>
+{{template "theme"}}
+<main>
+{{if .Ready}}<p><a href="/">Back to the reports</a></p>
+<h1>Configuration</h1>
+{{if .Report}}<p class="lead">Of the open report, <code>{{.Report}}</code>. What you save also applies to new reports.</p>
+{{else}}<p class="lead">For new reports. A saved report keeps its own.</p>{{end}}
+{{else}}<h1>Set up the test</h1>
+<p class="lead">Four steps, and then you can make the first report. You can change them later.</p>{{end}}
+{{if .ReadOnly}}<p class="box">Read only: the suite runs with <code>-allow-remote</code> and has no access control, so anybody could change it here. Edit <code>config.json</code> and start the suite again.</p>
+{{else if .Problem}}<p class="bad" role="alert">{{.Problem}}</p>
+{{else if .Errors}}<p class="bad" role="alert">Nothing was saved. Correct what is marked below.</p>
+{{else if eq .Saved "closed"}}<p class="box good" role="status">Saved. The open report was closed, because a report never changes its IdP. <a href="/">Make a new report, or continue a saved one</a>.</p>
+{{else if eq .Saved "yes"}}<p class="box good" role="status">Saved, and already in use.</p>{{end}}
+{{if .Last}}<p class="box">New reports are for another IdP, <code>{{.Last}}</code>, until you save this page.</p>{{end}}
+
+<section class="step">
+<h2>1. Register the test SP at the IdP</h2>
+<p>The suite acts as a service provider (SP), and the IdP has to know it. <a href="/saml/metadata" download="sp-metadata.xml">Download the SP metadata</a> and import the file in the IdP.</p>
+<dl class="facts">
+<dt>Entity ID</dt><dd><code>{{.Fixed.EntityID}}</code></dd>
+<dt>Receives responses at</dt><dd><code>{{.ACS}}</code></dd>
+<dt>Metadata address</dt><dd><a href="/saml/metadata"><code>{{.Fixed.BaseURL}}/saml/metadata</code></a><span class="hint">An IdP on another machine cannot open a localhost address: give it the file.</span></dd>
+</dl>
+</section>
+
+<form method="post" action="/configuration" enctype="multipart/form-data">
+<fieldset{{if .ReadOnly}} disabled{{end}} class="editable">
+<input type="hidden" name="report" value="{{.Form.Report}}">
+
+<fieldset class="step">
+<legend>2. Metadata of the IdP</legend>
+{{if .Ready}}<p>In use: <code>{{.IdP}}</code>{{if .File}}, from the file <code>{{.File}}</code>{{else if not .Metadata}}, kept in the report{{end}}.{{if .Report}} Another IdP needs a new report, so changing it closes the open one. You can continue it later.{{end}}</p>
+{{else}}<p>Give the address of the metadata, or upload the file.</p>{{end}}
+{{template "error" index .Errors "idp_metadata"}}
+<div class="field"><label for="address">Address</label>
+<input type="url" id="address" name="idp_metadata" value="{{.Form.Address}}" placeholder="https://idp.example.org/metadata" aria-describedby="address-hint"{{if index .Errors "idp_metadata"}} aria-invalid="true"{{end}}>
+<span class="hint" id="address-hint">Has to be https, unless it is on this machine. The signature of the metadata is not checked.</span></div>
+{{if .Metadata}}<label class="check"><input type="checkbox" name="refresh"{{if .Form.Refresh}} checked{{end}}> <span>Fetch it again now</span><span class="hint">For example, because the IdP changed its certificate.</span></label>{{end}}
+<div class="field"><label for="file">Or a file</label>
+{{if .Form.Upload}}<input type="hidden" name="upload" value="{{.Form.Upload}}"><p>Already uploaded: <code>{{.Form.UploadName}}</code>. Choose a file only to replace it.</p>{{end}}
+<input type="file" id="file" name="metadata_file" accept=".xml,application/xml,text/xml,application/samlmetadata+xml"{{if index .Errors "idp_metadata"}} aria-invalid="true"{{end}}></div>
+<div class="field"><label for="entity">Entity ID of the IdP</label>
+{{if .IdPs}}<select id="entity" name="idp_entity_id" aria-invalid="true"><option value="">Choose the IdP</option>{{range .IdPs}}<option value="{{.}}"{{if eq . $.Form.EntityID}} selected{{end}}>{{.}}</option>{{end}}</select>
+{{else}}<input type="text" id="entity" name="idp_entity_id" value="{{.Form.EntityID}}" aria-describedby="entity-hint"{{if index .Errors "idp_entity_id"}} aria-invalid="true"{{end}}>
+<span class="hint" id="entity-hint">Only if the metadata has several IdPs. If you leave it empty, you can choose from a list.</span>{{end}}
+{{template "error" index .Errors "idp_entity_id"}}</div>
+</fieldset>
+
+<fieldset class="step">
+<legend>3. What can be tested</legend>
+<p>These decide which scenarios are available and which requirements apply. You need one or two test accounts: user G, with an ordinary second factor, and user P, with a phishing-resistant one.</p>
+{{range .Groups}}<h3>{{.Title}}</h3>
+{{range .Declarations}}<label class="check"><input type="checkbox" name="{{.ID}}"{{if .On}} checked{{end}}> <span>{{.Text}} <span class="id">{{.ID}}</span></span><span class="hint">{{.Hint}}</span></label>
+{{end}}{{end}}</fieldset>
+
+<fieldset class="step">
+<legend>4. Options</legend>
+<div class="field"><label for="tolerance">Clock tolerance</label>
+<input type="text" class="short" id="tolerance" name="clock_tolerance" value="{{.Form.Tolerance}}" required aria-describedby="tolerance-hint"{{if index .Errors "clock_tolerance"}} aria-invalid="true"{{end}}>
+{{template "error" index .Errors "clock_tolerance"}}<span class="hint" id="tolerance-hint">Difference allowed between the clocks of the IdP and of this machine, such as 60s or 2m. Some scenarios wait twice this time plus 10 s.</span></div>
+<label class="check"><input type="checkbox" name="sign_requests"{{if .Form.SignRequests}} checked{{end}}> <span>Sign the requests</span><span class="hint">Even if the metadata of the IdP does not ask for it.{{if .Ready}} Now they are {{if not .Signed}}not {{end}}signed.{{end}} The SP metadata says if they are, so give it to the IdP again if that changes.</span></label>
+</fieldset>
+{{if not .ReadOnly}}<p><button class="primary">{{if .Ready}}Save{{else}}Save and go to the reports{{end}}</button></p>{{end}}
+</fieldset>
+</form>
+
+<details>
+<summary>What only the file can change</summary>
+<p>These are not editable here: with them, a page could write anywhere on this machine, or break the registration of the SP. Edit <code>config.json</code> and start the suite again.</p>
+<dl class="facts">
+<dt>listen</dt><dd><code>{{.Fixed.Listen}}</code></dd>
+<dt>base_url</dt><dd><code>{{.Fixed.BaseURL}}</code></dd>
+<dt>entity_id</dt><dd><code>{{.Fixed.EntityID}}</code></dd>
+<dt>key_file</dt><dd><code>{{.Fixed.KeyFile}}</code></dd>
+<dt>certificate_file</dt><dd><code>{{.Fixed.CertFile}}</code></dd>
+<dt>report_dir</dt><dd><code>{{.Fixed.ReportDir}}</code></dd>
+</dl>
+</details>
+</main>
+</body>
+</html>

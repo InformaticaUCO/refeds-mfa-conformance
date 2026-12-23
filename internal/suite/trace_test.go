@@ -173,14 +173,40 @@ func TestNotApplicableMatchesDocument(t *testing.T) {
 			t.Fatalf("no row %q", name)
 		}
 		for _, e := range Catalogue {
-			if e.Manual {
-				continue
-			}
 			if !e.Applicable(all) {
 				t.Errorf("%s is never applicable", e.ID)
 			}
 			if inDoc := slices.Contains(rows[name], e.ID); inDoc == e.Applicable(d) {
 				t.Errorf("%s: %s: not applicable is %v in the document", name, e.ID, inDoc)
+			}
+		}
+	}
+}
+
+// “Applies to” of every entry against Entry.Applicable. Those without it apply always, or are in the table of scenarios.md.
+func TestAppliesToMatchesRequirements(t *testing.T) {
+	const prefix = "IdPs that offer "
+	kinds := map[string]func(Declarations) bool{"MFA, General or Phishing-Resistant": anyMFA, "General MFA": general, "Phishing-Resistant MFA": phr}
+	for _, block := range strings.Split(doc(t, "requirements.md"), "\n#### ")[1:] {
+		e := entry(entryID.FindString(block))
+		if e == nil {
+			continue
+		}
+		text, _, _ := strings.Cut(field(block, "Applies to"), ";")
+		want := kinds[strings.TrimPrefix(text, prefix)]
+		if text == "" {
+			if !e.Manual {
+				continue
+			}
+			want = func(Declarations) bool { return true }
+		}
+		if want == nil {
+			t.Errorf("%s: applies to %q", e.ID, text)
+			continue
+		}
+		for _, d := range []Declarations{{}, {General: true}, {PHR: true}, {General: true, PHR: true}} {
+			if e.Applicable(d) != want(d) {
+				t.Errorf("%s with %+v: applicable is %v, but it applies to %q", e.ID, d, e.Applicable(d), text)
 			}
 		}
 	}

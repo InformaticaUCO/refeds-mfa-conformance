@@ -65,7 +65,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-27](#a-27)
+- **Ambiguities**: [A-27](#a-27), [A-29](#a-29)
 
 ### §3.2 Factor Independence
 
@@ -174,7 +174,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Scope**: Manual check
 - **Effective level**: definition. Its conditions are MUST or MUST NOT: those of R-3.4-a, plus R-3.5-a and R-3.5-b.
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-16](#a-16)
+- **Ambiguities**: [A-16](#a-16), [A-29](#a-29)
 
 ## Section 4: signalling
 
@@ -234,7 +234,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Scope**: Manual check
 - **Effective level**: binding, by A-18: a failure is a breach.
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-18](#a-18)
+- **Ambiguities**: [A-18](#a-18), [A-29](#a-29)
 
 ### §4.2.1 SP/RP Request Requirements
 
@@ -335,7 +335,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place, which is a breach. If no response arrives, the SP cannot tell “not yet” from “never” without a timeout and an operator (A-9).
 - **Precondition**: The request carries only identifiers of the profile: General MFA, alone or together with Phishing-Resistant MFA. The IdP performed neither strength, for example because the user completed a single factor on a device that is not remembered. The IdP could send a response, and the user is no longer trying, which the operator declares (A-9). The cause does not matter.
 - **Scope**: In
-- **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-9](#a-9), [A-23](#a-23)
+- **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-9](#a-9), [A-23](#a-23), [A-29](#a-29)
 
 #### R-4.2.2.2-a
 
@@ -348,7 +348,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Precondition**: The SP requested only Phishing-Resistant MFA. The user completed it, now or earlier in an IdP session that is reused.
 - **Scope**: In
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-6](#a-6), [A-13](#a-13), [A-15](#a-15), [A-19](#a-19)
+- **Ambiguities**: [A-6](#a-6), [A-13](#a-13), [A-15](#a-15), [A-19](#a-19), [A-29](#a-29)
 
 #### R-4.2.2.2-b
 
@@ -360,7 +360,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place, which is a breach. If no response arrives, the SP cannot tell “not yet” from “never” without a timeout and an operator (A-9).
 - **Precondition**: The SP requested only Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only, or a remembered device replaced the phishing-resistant factor. The IdP could send a response, and the user is no longer trying, which the operator declares (A-9). The cause does not matter.
 - **Scope**: In
-- **Ambiguities**: [A-1](#a-1), [A-7](#a-7), [A-9](#a-9), [A-19](#a-19), [A-23](#a-23)
+- **Ambiguities**: [A-1](#a-1), [A-7](#a-7), [A-9](#a-9), [A-19](#a-19), [A-23](#a-23), [A-29](#a-29)
 
 #### R-4.2.2.3-a
 
@@ -872,11 +872,11 @@ No other source is used.
 
 **Decision** (2026-12-23): Reading 2, for General MFA. An IdP that skips the second-factor challenge on a remembered device may assert the identifier. Asking for the factor again also conforms. The suite accepts both and records which one happened. It does not extend to Phishing-Resistant MFA: asserting that identifier when a remembered device replaced the phishing-resistant factor is a breach. Source: Maintainer’s decision, based on the purpose of the profile; the guide does not cover the case.
 
-- **Report**: it is a distinct outcome, “conforms under the permissive reading of A-1”, not a plain pass.
+- **Report**: met, like any other requirement that is followed. The reason says that the second factor was skipped on a remembered device.
 - **Reason**: General MFA is meant to make a stolen or guessed password insufficient (§1.4). That holds on a remembered device, because someone who has only the password does not have the device. The example in §4.2.2.3, “fail open”, is a factor that is missing, not one that is remembered. §4.2.4.4 mentions “Remember me” among the rules that apply when asserting, and the profile sets no limit on the age of the factors (§4.2.4).
 - **Phishing-Resistant MFA**: §3.5 requires that the factor does not rely on anything a remote attacker could capture or replay, and a browser cookie, as defined in §2, is valid without additional cryptographic proof.
 - **Time**: it should not move because of the remembered device (§4.2.4, §4.2.4.4). This is a recommendation, not a condition to assert the identifier, in line with A-16.
-- **Against this reading**: the decision is debatable. §3.1 asks for two factors in the authentication of “the user’s current session”, and in a new session on a remembered device the user gives only one. §4.2.4 calls “Remember me” a “challenge bypass mechanism”, and §4.2.2.3 forbids asserting after “a bypass”. They do not rule it out: the profile neither limits the age of the factors nor defines when a session ends (A-27), and §4.2.4.4 treats “Remember me” as passive reuse, among the rules that apply when asserting.
+- **Against this reading**: §3.1 asks for two factors in the authentication of “the user’s current session”, and in a new session on a remembered device the user gives only one. §4.2.4 calls “Remember me” a “challenge bypass mechanism”, and §4.2.2.3 forbids asserting after “a bypass”. They do not rule it out: the profile neither limits the age of the factors nor defines when a session ends (A-27), and §4.2.4.4 treats “Remember me” as passive reuse, among the rules that apply when asserting.
 - **Limit**: with forced authentication the cookie does not replace the factor; §4.2.5 asks for user interaction in each one.
 - **Unchanged**: R-4.2.2.3-a still covers the omission of a factor without a remembered device.
 - **Reading 1** is stricter and always conforms: an IdP may refuse to assert the identifier on a remembered device.
@@ -1309,6 +1309,21 @@ The paragraphs of §4.2.4 without a number and §4.2.5 speak of “an IdP” in 
 **Entries**: R-4.2.2.3-a, R-4.2.4.1-a, R-4.3-c
 
 **Decision** (2026-12-23): The suite does not trigger unsolicited responses, so they are not judged. Source: criterion 4.
+
+### A-29
+
+**A phishing-resistant authenticator used alone: one factor or two?**
+
+§3.5 defines a phishing-resistant factor, and an event as Phishing-Resistant MFA only if it also meets §3.1, which needs two types of factors. The profile does not say what an authenticator used alone counts as.
+
+1. It is always two factors.
+2. It is what the user has, and a second factor only if it also asks for something the user knows or is: a PIN, a fingerprint or a face.
+
+**Consequence**: Decides whether an IdP that asserts either identifier after a touch of a security key conforms.
+
+**Entries**: R-3.1-a, R-3.5-c, R-4.1-d, R-4.2.2.1-d, R-4.2.2.2-a, R-4.2.2.2-b
+
+**Decision** (2026-12-23): Reading 2. Without a PIN, fingerprint or face, and without a password, it is a single factor: neither identifier may be asserted, and an error is right. The operator says how it was used. With only a second factor besides it, both may be something the user has, so the strength is not known. Source: criterion 1, §3.1 and §3.5.
 
 ## Keyword check
 
