@@ -438,7 +438,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: Partly. `AuthnInstant` is visible. The time of each step is not: the SP knows only when it sent the request and got the response, by its own clock.
-- **Precondition**: The user completed at least one interactive step. The start of the IdP session and the time of each step are known. If MFA is asserted, the first step contributed to it.
+- **Precondition**: The user completed at least one interactive step. The start of the IdP session and the time of each step are known. If MFA is asserted, the first step contributed to it. After a forced authentication, only its own steps count.
 - **Scope**: In
 - **Ambiguities**: [A-2](#a-2), [A-3](#a-3)
 
@@ -486,7 +486,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: Partly. Same limits as R-4.2.4-a.
-- **Precondition**: The IdP asserted either identifier. The start of the session and the time of each factor are known. The first factor contributed to the asserted strength.
+- **Precondition**: The IdP asserted either identifier. The start of the session and the time of each factor are known. The first factor contributed to the asserted strength. After a forced authentication, only its own factors count.
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-2](#a-2), [A-3](#a-3), [A-16](#a-16)
@@ -525,7 +525,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Section**: 4.2.5
 - **Level**: SHOULD
 - **Binds**: IdP
-- **Observable**: Partly. A later `AuthnInstant` shows a new authentication. An unchanged one does not rule it out (see the ambiguity on forced authentication and time).
+- **Observable**: Partly. An `AuthnInstant` earlier than the request shows a departure. A later one points to a new authentication, but the SP cannot tell it from a time moved without authenticating (R-4.2.4.4-a). The clocks of the IdP and the SP may differ.
 - **Precondition**: An IdP session exists. The SP sent a request with `ForceAuthn`.
 - **Scope**: In
 - **Ambiguities**: [A-3](#a-3), [A-4](#a-4)
@@ -831,8 +831,8 @@ preference. Those with a **Decision** by the maintainer are settled, except for 
 
 **Criterion**: ambiguities are decided by what the profile says and, where it is silent or allows two readings, by
 what the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0* (V1.0, 10 June 2026) says.
-The profile prevails over the guide. No other source is used, except in A-1, where neither settles the case
-and the maintainer decides by the purpose of the profile.
+The profile prevails over the guide. No other source is used, except in A-1 and A-3, where neither settles the
+case and the maintainer decides.
 
 ### A-1
 
@@ -884,6 +884,12 @@ and the maintainer decides by the purpose of the profile.
 **Consequence**: `AuthnInstant` is the only trace of a forced authentication in the response. Under the second reading the SP cannot observe R-4.2.5-a at all.
 
 **Entries**: R-4.2.5-a, R-4.2.4-a, R-4.2.4.2-a, R-4.3-f
+
+**Decision** (2026-12-23): Reading 1. After a forced authentication, the time is that of its first interactive step, not that of the original session. The “earliest time” of §4.2.4 and §4.2.4.2 counts from the start of the forced authentication. Source: Maintainer’s decision.
+
+- **Reason**: an SP that forces authentication wants to know that it has just happened, and the time is the only sign of it in the response. §4.2.4.4 only rules out moving the time because of passive reuse, which an authentication with all the factors is not. The guide (§3.1, “Honour authentication age”) takes for granted that the SP judges freshness by that time and asks for a new authentication if it is old.
+- **Check**: with forced authentication, the time is not earlier than the sending of the request.
+- **Level**: §4.2.5 is a SHOULD. An earlier time is reported as departing from a recommendation, not as a breach, as in A-4.
 
 ### A-4
 
