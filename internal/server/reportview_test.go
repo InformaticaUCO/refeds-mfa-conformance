@@ -187,12 +187,12 @@ func TestScenarioInWords(t *testing.T) {
 	want := map[string]string{
 		"S-01": "recorded: Recorded",
 		"S-02": "met: No breach found",
-		"S-03": "not met: 1 problem",
-		"S-04": "not met: 1 problem",
+		"S-03": "not met: 1 breach",
+		"S-04": "not met: 1 breach",
 		"S-05": "not applicable: Not available: it needs D-2, D-5",
 		"S-08": "not judged: Its attempt no longer counts: it needs D-2, D-5",
 		"S-09": "not judged: Not run",
-		"S-10": "not met: 1 problem, and to be repeated",
+		"S-10": "not met: 1 breach, to be repeated",
 		"S-14": "not judged: Its attempt no longer counts: repeat it",
 		"S-18": "conforms under the permissive reading of A-1: Accepted, but debatable",
 	}
@@ -201,8 +201,8 @@ func TestScenarioInWords(t *testing.T) {
 		if w, ok := want[s.ID]; ok && string(s.Tone)+": "+s.Result != w {
 			t.Errorf("%s is %s: %s", s.ID, s.Tone, s.Result)
 		}
-		if s.ID == "S-10" && len(s.Rows) != 2 {
-			t.Errorf("%+v", s.Rows)
+		if s.ID == "S-10" && (len(s.Rows) != 2 || len(s.Problems) != 1 || !slices.Equal(s.Problems[0].Entries, []string{"R-4.2.2.1-d"})) {
+			t.Errorf("%+v, %+v", s.Rows, s.Problems)
 		}
 	}
 	if !slices.Equal(v.Debatable, []string{"S-18"}) || !slices.Equal(v.Stale, []string{"S-08", "S-14"}) {

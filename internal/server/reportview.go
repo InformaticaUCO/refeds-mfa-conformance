@@ -81,13 +81,20 @@ type told struct {
 // scenarioWords says what a scenario is for, what happened and how it ended.
 type scenarioWords struct {
 	scenarioResult
-	Tests  string
-	Do     string // the tester
-	Tone   suite.Outcome
-	Result string
-	Rows   []row
-	Told   []told
-	Why    []advice
+	Tests    string
+	Do       string // the tester
+	Tone     suite.Outcome
+	Result   string
+	Rows     []row
+	Problems []scenarioProblem
+	Told     []told // what is not a failure
+	Why      []advice
+}
+
+// scenarioProblem is a finding with the requirements that it affects in one scenario.
+type scenarioProblem struct {
+	*finding
+	Entries []string
 }
 
 type tally struct {
@@ -192,12 +199,19 @@ func newScenarioWords(r *suite.Report, s suite.ScenarioReport, tell func(suite.V
 		sc, _ = sc.For(r.Declarations)
 		w.Do = sc.Browser
 	}
-	var problems []string
 	for _, d := range w.Verdicts {
 		t := tell(d)
-		w.Told = append(w.Told, t)
-		if t.Problem != nil && !slices.Contains(problems, t.Problem.ID) {
-			problems = append(problems, t.Problem.ID)
+		if t.Problem == nil {
+			w.Told = append(w.Told, t)
+			continue
+		}
+		i := slices.IndexFunc(w.Problems, func(p scenarioProblem) bool { return p.finding == t.Problem })
+		if i < 0 {
+			i = len(w.Problems)
+			w.Problems = append(w.Problems, scenarioProblem{finding: t.Problem})
+		}
+		if p := &w.Problems[i]; !slices.Contains(p.Entries, d.Entry) {
+			p.Entries = append(p.Entries, d.Entry)
 		}
 	}
 	for _, why := range s.NotJudged {
@@ -212,12 +226,12 @@ func newScenarioWords(r *suite.Report, s suite.ScenarioReport, tell func(suite.V
 			w.Rows = append(w.Rows, newRow(e))
 		}
 	}
-	w.Tone, w.Result = resultOf(s, len(problems))
+	w.Tone, w.Result = resultOf(s, w.Problems)
 	return w
 }
 
 // resultOf sums up a scenario. What is still due shows, also next to a problem.
-func resultOf(s suite.ScenarioReport, problems int) (suite.Outcome, string) {
+func resultOf(s suite.ScenarioReport, problems []scenarioProblem) (suite.Outcome, string) {
 	has := func(o suite.Outcome) bool {
 		return slices.ContainsFunc(s.Verdicts, func(d suite.Verdict) bool { return d.Outcome == o })
 	}
@@ -230,15 +244,26 @@ func resultOf(s suite.ScenarioReport, problems int) (suite.Outcome, string) {
 		return suite.NotJudged, "Its attempt no longer counts: repeat it"
 	case len(s.Missing) > 0:
 		return suite.NotApplicable, "Not available: it needs " + strings.Join(s.Missing, ", ")
-	case problems > 0:
-		words, tone := plural(problems, "problem", "problems"), suite.Departs
-		if has(suite.NotMet) {
+	case len(problems) > 0:
+		breaches := 0
+		for _, f := range problems {
+			if f.Outcome == suite.NotMet {
+				breaches++
+			}
+		}
+		var words []string
+		tone := suite.Departs
+		if breaches > 0 {
 			tone = suite.NotMet
+			words = append(words, plural(breaches, "breach", "breaches"))
+		}
+		if n := len(problems) - breaches; n > 0 {
+			words = append(words, plural(n, "recommendation not followed", "recommendations not followed"))
 		}
 		if pending {
-			words += ", and " + left
+			words = append(words, left)
 		}
-		return tone, words
+		return tone, strings.Join(words, ", ")
 	case pending:
 		return suite.NotJudged, capital(left)
 	case has(suite.Permissive):

@@ -81,7 +81,7 @@ func lookTime(rows []row) string {
 
 const (
 	noError     = "If the strength requested is not reached, the IdP must return an error if it reasonably can. The suite reads that as whenever sending one is technically possible (decision A-9)."
-	exactValue  = "The test asks for an exact match, as the profile recommends, so an SP may refuse the login even though the user did everything right."
+	exactValue  = "An SP that asks for an exact match, as the profile recommends, may refuse the login even though the user did everything right."
 	firstFactor = "The time of authentication should be that of the first factor the user completed in the session."
 	staleTime   = "An SP that limits the age of a login takes this one for more recent than it is."
 )
@@ -125,7 +125,7 @@ var problemList = []problem{
 		Lead:        "The answer carries the identifier of General MFA, but the user completed only part of it.",
 		Expects:     "The identifier must not be asserted when a factor is skipped or missing. If the test asked for a strength that was not reached, the answer must be an error.",
 		Sections:    []string{"4.2.2"},
-		Consequence: "An SP that asks for MFA gives access to a user who did not complete it.",
+		Consequence: "An SP that asks for MFA and trusts this value gives access to a user who did not complete it.",
 		look:        lookFalse, Terms: []string{termGeneral},
 	},
 	{

@@ -166,7 +166,7 @@ var advices = []struct {
 	{"the password was asked for again", advice{none, "The IdP asked for the password again, so either time is right.", "", ""}},
 	{"the remembered device replaced nothing", advice{none, "The IdP asked for the authenticator on the remembered device, so nothing was replaced.", "", ""}},
 	{"needs the declarations", advice{declare, "It needs something that the configuration does not declare.", "If it is true of your IdP and users, declare it in the configuration.", ""}},
-	{"does not fit the current declarations", advice{doAgain, "The last attempt no longer counts, because the declarations or the clock tolerance changed.", "Repeat the scenario.", ""}},
+	{"does not fit the current declarations", advice{doAgain, "The last attempt no longer counts, because the declarations or the clock tolerance changed.", "Start again from the home page of the suite.", ""}},
 	{"nothing in it settled this entry", advice{none, "The scenario ran, but gave no occasion to judge this.", "", ""}},
 }
 
@@ -186,7 +186,7 @@ func adviceFor(why string) advice {
 		}
 		return out
 	}
-	return advice{Action: doAgain, Why: "Not judged: " + why + ".", Do: "Repeat the scenario."}
+	return advice{Action: doAgain, Why: "Not judged: " + why + ".", Do: "Start again from the home page of the suite."}
 }
 
 // task is something to do in one or more scenarios for the same reason.

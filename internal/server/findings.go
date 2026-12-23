@@ -479,7 +479,7 @@ func newRow(e evidence) row {
 	}
 	w.Unsigned = !o.Signed && (isError(x) || o.Assertions == 0)
 	for _, r := range refs(x) {
-		name := "Another value"
+		name := "another value"
 		switch r {
 		case suite.GeneralID:
 			name = "General MFA"
