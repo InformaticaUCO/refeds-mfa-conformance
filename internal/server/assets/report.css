@@ -45,13 +45,6 @@ h2 small, h3 small { color: var(--muted); font-weight: 400; }
 .body { padding: var(--s1) var(--s2) var(--s4) 2.25rem; scroll-margin-top: 3rem; } /* a link to it shows its summary too */
 .row:has(:target) > details > summary, .plain:target { box-shadow: inset 0 0 0 2px var(--accent); }
 
-.verdicts { margin: 0; padding: 0; list-style: none; }
-.verdicts li { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 16rem; align-items: baseline; gap: 0 var(--s3); padding: .2rem 0; }
-.by-entry li { grid-template-columns: 6.5rem minmax(0, 1fr) 16rem; }
-.verdicts a { white-space: nowrap; }
-.reason { overflow-wrap: anywhere; }
-.rule { color: var(--muted); white-space: nowrap; }
-.flag { color: var(--departs); white-space: nowrap; }
 .answers { margin: 0; padding-left: 1.2em; }
 
 .exchange { margin-top: var(--s4); }
@@ -80,8 +73,6 @@ h2 small, h3 small { color: var(--muted); font-weight: 400; }
   .row > details > summary > .o, .plain > .o, .scenarios .tallies { grid-column: 2 / -1; justify-self: start; justify-content: flex-start; margin-top: var(--s1); }
   .scenarios .row > details > summary { grid-template-columns: 1rem minmax(0, 1fr); }
   .body { padding-left: var(--s2); scroll-margin-top: 7.5rem; }
-  .verdicts li, .by-entry li { grid-template-columns: auto minmax(0, 1fr); padding: var(--s2) 0; }
-  .verdicts .reason { grid-column: 1 / -1; grid-row: 2; }
   .timeline li { grid-template-columns: 4.5rem minmax(0, 1fr); }
   .timeline li > :nth-child(3) { grid-column: 2; }
   .timeline li::before { left: calc(4.5rem + var(--s3) - 4px); }

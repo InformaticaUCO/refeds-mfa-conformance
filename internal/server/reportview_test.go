@@ -194,34 +194,76 @@ var (
 	metaCSP   = regexp.MustCompile(`<meta http-equiv="Content-Security-Policy" content="([^"]*)">`)
 )
 
-func TestOnlyOurScriptIsAllowed(t *testing.T) {
+// scriptsOf returns what the page runs. Any script that is not a plain <script> fails.
+func scriptsOf(t *testing.T, page string) (out []string) {
+	t.Helper()
+	for _, m := range scriptTag.FindAllStringSubmatch(page, -1) {
+		out = append(out, m[1])
+	}
+	if strings.Count(strings.ToLower(page), "<script") != len(out) {
+		t.Errorf("%d scripts are not ours", strings.Count(page, "<script")-len(out))
+	}
+	return out
+}
+
+func TestOnlyOurScriptsAreAllowed(t *testing.T) {
 	c := setup(t)
-	_, served, h := c.do(http.MethodGet, "/report", "", "")
-	var saved strings.Builder
-	if err := WriteReport(&saved, reportOf(suite.NotMet)); err != nil {
+	c.post("/reports", nil)
+	var file strings.Builder
+	if err := WriteReport(&file, reportOf(suite.NotMet)); err != nil {
 		t.Fatal(err)
 	}
-	for name, page := range map[string]string{"served": served, "saved": saved.String()} {
-		m := scriptTag.FindAllStringSubmatch(page, -1)
-		if len(m) != 1 || strings.Count(page, "<script") != 1 {
-			t.Fatalf("%s: %d scripts", name, len(m))
+	type page struct {
+		body, header string
+		scripts      []string
+		live, meta   bool
+	}
+	get := func(path string) (string, string) {
+		_, body, h := c.do(http.MethodGet, path, "", "")
+		return body, h.Get("Content-Security-Policy")
+	}
+	pages := map[string]page{"saved": {file.String(), "", []string{reportJS}, false, true}}
+	for path, p := range map[string]page{
+		"/":               {scripts: []string{liveJS}, live: true},
+		"/scenarios/S-03": {scripts: []string{liveJS}, live: true},
+		"/report":         {scripts: []string{reportJS, liveJS}, live: true, meta: true},
+		"/report.html":    {scripts: []string{reportJS}, meta: true},
+	} {
+		p.body, p.header = get(path)
+		pages[path] = p
+	}
+	c.reboot()
+	closed := page{scripts: []string{liveJS}, live: true}
+	closed.body, closed.header = get("/report")
+	pages["/report, closed"] = closed
+
+	for name, p := range pages {
+		if !slices.Equal(scriptsOf(t, p.body), p.scripts) {
+			t.Errorf("%s: other scripts, or rewritten", name)
 		}
-		if m[0][1] != reportJS {
-			t.Errorf("%s: the script was rewritten", name)
+		src := "; script-src"
+		for _, js := range p.scripts {
+			sum := sha256.Sum256([]byte(js))
+			src += " 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 		}
-		sum := sha256.Sum256([]byte(m[0][1]))
-		src := "script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-		meta := metaCSP.FindStringSubmatchIndex(page)
-		if meta == nil || meta[0] > strings.Index(page, "<style") {
-			t.Fatalf("%s: no policy before the rest of the page", name)
+		policies := []string{}
+		if name != "saved" && name != "/report.html" { // a download is not a page of the suite
+			policies = append(policies, p.header)
 		}
-		for where, policy := range map[string]string{"meta": html.UnescapeString(page[meta[2]:meta[3]]), "header": h.Get("Content-Security-Policy")} {
-			if !strings.Contains(policy, src+";") || !strings.HasPrefix(policy, "default-src 'none'; ") || strings.Contains(policy, "script-src 'unsafe") {
-				t.Errorf("%s, %s: %s", name, where, policy)
+		meta := metaCSP.FindStringSubmatchIndex(p.body)
+		if (meta != nil) != p.meta || meta != nil && meta[0] > strings.Index(p.body, "<style") {
+			t.Fatalf("%s: policy in the page: %v", name, meta)
+		}
+		if meta != nil {
+			policies = append(policies, html.UnescapeString(p.body[meta[2]:meta[3]]))
+		}
+		for _, policy := range policies {
+			if !strings.Contains(policy, src+"; ") || !strings.HasPrefix(policy, "default-src 'none'; ") || strings.Contains(policy, "connect-src 'self'") != p.live {
+				t.Errorf("%s: %s", name, policy)
 			}
 		}
 	}
-	if _, _, h := c.do(http.MethodGet, "/", "", ""); strings.Contains(h.Get("Content-Security-Policy"), "script-src") {
+	if _, policy := get("/scenarios/none"); strings.Contains(policy, "script-src") {
 		t.Error("a page without a script allows one")
 	}
 }
@@ -238,11 +280,20 @@ func TestReportIsOneFile(t *testing.T) {
 	}
 }
 
-func TestScriptNeverBuildsHTML(t *testing.T) {
-	for _, bad := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment", "setHTML", "eval(", "Function(", "fetch(", "</script", "<!--"} {
-		if strings.Contains(reportJS, bad) {
-			t.Errorf("%s in the script", bad)
+func TestScriptsNeverBuildHTML(t *testing.T) {
+	bad := []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "createContextualFragment", "setHTML", "eval(", "Function(", "createElement", "</script", "<!--"}
+	for name, js := range map[string]string{"report": reportJS, "live": liveJS} {
+		for _, b := range bad {
+			if strings.Contains(js, b) {
+				t.Errorf("%s in the script %s", b, name)
+			}
 		}
+	}
+	if strings.Contains(reportJS, "DOMParser") || strings.Contains(reportJS, "fetch(") {
+		t.Error("the script of the saved report asks for something")
+	}
+	if strings.Count(liveJS, "fetch(") != strings.Count(liveJS, "fetch(location.href,") || strings.Count(liveJS, "EventSource(") != strings.Count(liveJS, `EventSource("/events")`) {
+		t.Error("the script asks for something other than the page itself")
 	}
 }
 

@@ -150,7 +150,8 @@ func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 	if err != nil {
 		return exitError, err
 	}
-	srv := &http.Server{Handler: server.New(reports, configure.New(c, reports, allowRemote), c.Base, c.Listen, save), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second}
+	srv := &http.Server{Handler: server.New(reports, configure.New(c, reports, allowRemote), c.Base, c.Listen, save), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return ctx }} // Shutdown waits for the streams of the pages, and this ends them
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(l) }()
 	if idp == nil {

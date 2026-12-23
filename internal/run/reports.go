@@ -33,8 +33,9 @@ func (s Setup) run(now func() time.Time) *Run {
 
 // Reports owns the saved reports and which of them is open: one at most, and none at first. It is safe for concurrent use.
 type Reports struct {
-	dir string
-	now func() time.Time
+	dir     string
+	now     func() time.Time
+	changes changes
 
 	mu   sync.Mutex
 	last Setup // for new reports
@@ -299,7 +300,7 @@ func (rs *Reports) fresh() (*Run, error) {
 // saved returns an empty run whose changes all go to its file.
 func (rs *Reports) saved(id string, created time.Time, s Setup) *Run {
 	r := s.run(rs.now)
-	r.id, r.created = id, created
+	r.id, r.created, r.changed = id, created, rs.changes.notify
 	r.save = func(attempts []*suite.Attempt) error {
 		return writeFile(rs.path(id), &savedFile{
 			Version: version, Created: created, Updated: r.now(), IdP: r.idp, SP: s.SP.EntityID(), ACS: s.SP.ACS(),
@@ -316,6 +317,7 @@ func (rs *Reports) change(r *Run) {
 		rs.open.close()
 	}
 	rs.open = r
+	rs.changes.notify()
 }
 
 func progress(rep *suite.Report) (done, total int) {
@@ -333,7 +335,7 @@ func progress(rep *suite.Report) (done, total int) {
 
 func complete(xs []*suite.Exchange) bool {
 	for _, x := range xs {
-		if !x.Finished() || x.Answers == nil {
+		if !x.Settled() {
 			return false
 		}
 		if x.Answers.Abandoned() {
