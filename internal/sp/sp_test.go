@@ -112,7 +112,7 @@ func TestMetadataOfTheSP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := string(b); !strings.Contains(m, acs) || strings.Contains(m, "HTTP-Artifact") || !strings.Contains(m, entity) {
+	if m := string(b); !strings.Contains(m, acs) || strings.Contains(m, "HTTP-Artifact") || strings.Contains(m, "validUntil") || !strings.Contains(m, entity) {
 		t.Error(m)
 	}
 	if s.ErrorURL() != "https://idp.example.org/error" {

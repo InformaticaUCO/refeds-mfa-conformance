@@ -44,6 +44,8 @@ func New(o Options) (*SP, error) {
 		EntityID: o.EntityID, AcsURL: o.ACS, MetadataURL: o.Metadata, Key: o.Key, Certificate: o.Certificate,
 		IDPMetadata:                      o.IdP,
 		AssertionConsumerServiceBindings: []string{saml.HTTPPostBinding},
+		// By default it expires in two days, too soon for an IdP that registers the SP from a file.
+		MetadataOmitValidUntil: true,
 		// In metadata, a certificate is only a container for a key.
 		IgnoreCertificateExpiry: true,
 	}}
