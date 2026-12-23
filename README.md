@@ -83,7 +83,8 @@ arrives before you continue its report, continue it and reload that page.
 - A change in “Configuration” also applies to the open report, which is judged again. If the last attempt at
   a scenario does not fit the new declarations or tolerance, because its requests or waits would be others,
   it stays in the file but does not count, and the pages say so and ask to repeat the scenario. If it had
-  something “not met”, the report has a warning, although `has_not_met` and the exit code no longer count it.
+  something “not met”, the report has a warning, and `left_out_not_met` in the JSON of the scenario, although
+  `has_not_met` and the exit code no longer count it.
 - A report never changes its IdP. If you configure another one, the open report closes. It can continue later.
 - A report cannot continue if the entity ID of the SP or the address that receives the responses changed,
   or if its file is damaged or has a later version. The home page says why, and the file is left as it is.

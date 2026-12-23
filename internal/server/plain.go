@@ -147,17 +147,22 @@ var advices = []struct {
 	{"not started", advice{finish, "A login of the scenario has not been started.", "Go on with it from the home page of the suite.", ""}},
 	{"response refused", advice{doAgain, "The suite refused the answer of the IdP because of a SAML fault, so it proves nothing.", "Correct the fault and repeat.", ""}},
 	{"no response yet", advice{finish, "The IdP has not answered yet.", "Finish the login. If it cannot go on, say so in the page of the scenario.", ""}},
-	{"the answers are from before the response", advice{finish, "The questions were answered before the IdP did, so the answers may no longer be right.", "Open the scenario and confirm or correct them. There is no need to repeat it.", ""}},
+	{"the answers are from before the response", advice{finish, "The questions were answered without knowing of the response, so the answers may no longer be right.", "Open the scenario and confirm or correct them. There is no need to repeat it.", ""}},
 	{"Q-1 not answered", advice{finish, "The suite does not know what the user completed.", "Answer the question in the page of the scenario.", ""}},
 	{"Q-2 not answered", advice{finish, "The suite does not know if the user was left stranded.", "Answer the question in the page of the scenario.", ""}},
 	{"offered a way forward or back", advice{doAgain, "The user stopped although the IdP offered a way forward or back.", "Repeat, and take that way.", ""}},
+	{"it was restarted", advice{doAgain, "A login was restarted, and what the user completed in the lost one may still count.", "Start the scenario again with a fresh browser.", ""}},
+	{"the time of the lost login", advice{doAgain, "A login was restarted, so the time may be that of the lost one.", "Start the scenario again with a fresh browser.", ""}},
+	{"only a second factor was completed", advice{doAgain, "The user completed a second factor without a password: there was a session from before, or it does both factors.", "Start again with a fresh browser. If the IdP still asks for no password, use a user with two separate factors.", ""}},
+	{"no factor can have been bypassed", advice{doAgain, "The user completed nothing, so there was no factor to skip.", "Repeat, and complete the password.", ""}},
+	{"whether a second factor was asked for", advice{finish, "It is not clear if the IdP asked for a second factor after the password.", "Correct the answers in the page of the scenario.", ""}},
 	{"there was a session already", advice{doAgain, "The IdP answered without asking for anything: there was a session from before.", "Repeat in a new private window.", ""}},
 	{"for a factor of the session and did not complete it", advice{doAgain, "The IdP asked again for a factor and the user did not complete it, so the strength reached is unknown.", "Repeat, and complete what the IdP asks for.", ""}},
 	{"not all the factors were asked for again", advice{none, "The IdP asked for only some of the factors again and returned an error, which may be right (decision A-5).", "", ""}},
 	{"the clock of the IdP differs", advice{doAgain, "The clocks of the IdP and the suite do not agree, so the times cannot be compared.", "Synchronise the clocks and repeat, or raise the clock tolerance.", ""}},
 	{"is not what the scenario needs", advice{doAgain, "The user did not complete what the scenario needs.", "Repeat, following the instructions of the scenario.", ""}},
 	{"insists on a second factor", advice{none, "The IdP always asks this user for a second factor. To judge this scenario, use a user without one.", "", ""}},
-	{"did not wait", advice{doAgain, "The user did not wait long enough between the two factors, so their times cannot be told apart.", "Repeat, and wait as the scenario says.", ""}},
+	{"did not wait", advice{doAgain, "The user did not wait long enough between the two factors, so their times cannot be told apart.", "Repeat, enter the password at once and wait after it.", ""}},
 	{"AuthnInstant cannot be compared", advice{none, "The times cannot be compared, because an answer claims no MFA or has no valid time.", "", ""}},
 	{"so there was no reuse to judge", advice{none, "The IdP asked for something again, which it may. There was no reuse to judge.", "", ""}},
 	{"did not reuse the session to answer", advice{none, "The IdP asked for nothing, but did not answer from the session either.", "", ""}},
@@ -183,6 +188,9 @@ func adviceFor(why string) advice {
 			_, by, _ := strings.Cut(why, "differs by ")
 			by, _, _ = strings.Cut(by, ",")
 			out.Detail = "they differ by " + by
+		}
+		if strings.Contains(why, "with a remembered device") {
+			out.Do = strings.Replace(out.Do, "with a fresh browser", "with a remembered device and no session", 1)
 		}
 		return out
 	}

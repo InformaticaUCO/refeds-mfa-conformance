@@ -49,6 +49,7 @@ type ScenarioReport struct {
 	Verdicts  []Verdict   `json:"verdicts"`
 	NotJudged []string    `json:"not_judged,omitempty"` // reasons
 	Notes     []string    `json:"notes,omitempty"`
+	LeftOut   []string    `json:"left_out_not_met,omitempty"` // entries not met in the last attempt, which no longer counts
 	Exchanges []*Exchange `json:"exchanges,omitempty"`
 	Stale     bool        `json:"-"` // it was attempted, but the last attempt does not count with the current settings
 }
@@ -203,7 +204,8 @@ func each(xs []*Exchange, f func(x *exchange, done []Factor, known bool)) {
 // declarations corrected.
 func (r *Report) contradictions(c Settings, attempts []*Attempt) Declarations {
 	d := r.Declarations
-	for _, s := range r.Scenarios {
+	for i := range r.Scenarios {
+		s := &r.Scenarios[i]
 		var last *Attempt
 		for _, a := range attempts {
 			if a.Scenario == s.ID {
@@ -217,13 +219,13 @@ func (r *Report) contradictions(c Settings, attempts []*Attempt) Declarations {
 		if !s.Stale {
 			continue
 		}
-		if entries := Find(s.ID).breaches(c, last); len(entries) > 0 {
+		if s.LeftOut = Find(s.ID).breaches(c, last); len(s.LeftOut) > 0 {
 			how := "repeat the scenario, or restore the declarations and the clock tolerance that it had"
 			if len(s.Missing) > 0 {
 				how = "declare " + strings.Join(s.Missing, ", ") + " again"
 			}
 			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: the last attempt is left out by a change in the declarations or the clock tolerance, but it had “not met” in %s. To judge it, %s",
-				s.ID, strings.Join(entries, ", "), how))
+				s.ID, strings.Join(s.LeftOut, ", "), how))
 		}
 	}
 	return d
@@ -239,7 +241,7 @@ func (r *Report) contradicted(d *Declarations, id string, xs []*Exchange) {
 			d.General = true
 			r.Warnings = append(r.Warnings, id+": the IdP asserted the General identifier, but the declarations say that it offers no MFA")
 		}
-		if asked, _ := x.askedBeyond(SecondFactor, PHRFactor); id == "S-18" && d.RememberDevice && x.Request == General && asked {
+		if asked, _ := x.Answers.AskedBeyond(SecondFactor, PHRFactor); id == "S-18" && d.RememberDevice && x.Request == General && asked {
 			r.Warnings = append(r.Warnings, "S-18: D-3 did not hold: the IdP asked for the second factor. If the device was remembered, do not declare D-3, and R-4.2.4-b will not be applicable")
 		}
 	})

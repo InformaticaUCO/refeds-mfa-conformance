@@ -31,6 +31,9 @@ func every(rows []row, f func(row) bool) bool {
 func askedNothing(w row) bool { return len(w.x.Answers.Asked) == 0 }
 
 func askedForMore(w row) bool {
+	if asked, sure := w.x.Answers.AskedBeyond(suite.SecondFactor, suite.PHRFactor); !asked && sure && w.x.Answers.Choice {
+		return false
+	}
 	return slices.ContainsFunc(w.x.Answers.Asked, func(f suite.Factor) bool { return !slices.Contains(w.x.Answers.Completed, f) })
 }
 
@@ -346,7 +349,7 @@ var problemList = []problem{
 		Sections:    []string{"4.2.4"},
 		Consequence: staleTime,
 		look:        always("The IdP may be writing the time of the last factor, or that of the answer."),
-		note:        noteTime, Terms: []string{termInstant},
+		note:        noteLater, Terms: []string{termInstant},
 	},
 	{
 		Kind: "time-early", Title: "The time of authentication is from before the login",

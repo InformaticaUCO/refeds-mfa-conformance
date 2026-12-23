@@ -1,6 +1,9 @@
 package suite
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Identifiers of the profile (§4.1).
 const (
@@ -67,6 +70,21 @@ type Answers struct {
 // Abandoned says that the user stopped and no response is expected.
 func (a *Answers) Abandoned() bool { return a != nil && a.StillTrying != nil && !*a.StillTrying }
 
+// AskedBeyond says whether the IdP asked for one of fs, not counting the alternatives to the password if the user chose the password.
+// With more than one left unused, it is not sure: they may be alternatives of a second step.
+func (a *Answers) AskedBeyond(fs ...Factor) (asked, sure bool) {
+	unused := 0
+	for _, f := range a.Asked {
+		if f != Password && !slices.Contains(a.Completed, f) {
+			unused++
+		}
+	}
+	if a.Choice && unused > 0 && slices.Contains(a.Completed, Password) && performed(a.Completed) == single {
+		return false, unused == 1
+	}
+	return slices.ContainsFunc(fs, func(f Factor) bool { return slices.Contains(a.Asked, f) }), true
+}
+
 // Statement is an <AuthnStatement>. AuthnInstant is the text received; Instant is nil if absent or malformed.
 type Statement struct {
 	Assertion    string     `json:"assertion"`
@@ -107,6 +125,16 @@ func (x *Exchange) Finished() bool { return x.Answered() || x.Answers.Abandoned(
 
 // Answered says that there is a response that was not refused.
 func (x *Exchange) Answered() bool { return x.Response != nil && x.Response.Refusal == "" }
+
+// Effective leaves out a refused message if the tester gave up after it, because it is no response. It also says why it was refused.
+func (x *Exchange) Effective() (y *Exchange, refused string) {
+	if x.Response == nil || x.Response.Refusal == "" || !x.Answers.Abandoned() {
+		return x, ""
+	}
+	c := *x
+	c.Response = nil
+	return &c, x.Response.Refusal
+}
 
 // Settled says that nothing more is expected from the tester either. Answers from before the response may be incomplete.
 func (x *Exchange) Settled() bool {

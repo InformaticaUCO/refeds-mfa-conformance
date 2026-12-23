@@ -33,14 +33,8 @@ func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 	j := &judge{sc: s, cfg: c}
 	ready, known := true, true // known: the strength performed in the session follows from the answers
 	var done []Factor
-	for i := range s.Steps {
-		if i >= len(exchanges) {
-			ready = false
-			j.pend("not run")
-			break
-		}
-		x := newExchange(exchanges[i])
-		x.step = s.Steps[i]
+	for i, given := range exchanges[:min(len(exchanges), len(s.Steps))] {
+		x := newExchange(given)
 		earlier := done
 		if x.Answers != nil {
 			done = slices.Concat(done, x.Answers.Completed)
@@ -67,6 +61,10 @@ func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 			j.answer(x, i)
 		}
 	}
+	if len(exchanges) < len(s.Steps) {
+		ready = false
+		j.pend("not run")
+	}
 	if ready {
 		s.judge(j)
 	}
@@ -85,7 +83,7 @@ func (x *exchange) notFollowed(s *Scenario, i int, earlier []Factor) string {
 		return "only a second factor was completed, without a password: either there was a session already, or that authenticator does both factors. " +
 			"To tell, " + s.again() + "; if the IdP still asks for no password, use a user with two separate factors"
 	}
-	if _, sure := x.askedBeyond(SecondFactor, PHRFactor); s.ID == "S-18" && i == 1 && !sure {
+	if _, sure := x.Answers.AskedBeyond(SecondFactor, PHRFactor); s.ID == "S-18" && i == 1 && !sure {
 		return "the answers do not tell whether a second factor was asked for after the password. Correct them: " +
 			"if it was, take away the choice; if all were alternatives to the password, leave only one of them as asked for"
 	}
@@ -107,24 +105,6 @@ func (x *exchange) secondAlone() bool {
 func (x *exchange) answers(id string) bool {
 	return slices.Contains(x.Request.Contexts(), id) && x.has(id)
 }
-
-// askedBeyond says whether the IdP asked for one of fs, not counting the alternatives to the password if the user chose the password.
-// With more than one left unused, it is not sure: they may be alternatives of a second step.
-func (x *exchange) askedBeyond(fs ...Factor) (asked, sure bool) {
-	var unused []Factor
-	for _, f := range []Factor{SecondFactor, PHRFactor} {
-		if x.asked(f) && !slices.Contains(x.Answers.Completed, f) {
-			unused = append(unused, f)
-		}
-	}
-	chosen := x.Answers.Choice && x.performedNow() == single && slices.Contains(x.Answers.Completed, Password)
-	if chosen && len(unused) > 0 {
-		return false, len(unused) == 1
-	}
-	return slices.ContainsFunc(fs, x.asked), true
-}
-
-func (x *exchange) performedNow() strength { return performed(x.Answers.Completed) }
 
 // askedAgain says that nothing completed in a lost login can change the result: the IdP asked anew for all that the session lacked.
 func (x *exchange) askedAgain(earlier []Factor) bool {
@@ -150,7 +130,7 @@ func (s *Scenario) again() string {
 
 // partlyForced says that a forced authentication ended in an error without all the factors of the strength requested.
 func (x *exchange) partlyForced() bool {
-	return x.ForceAuthn && x.isError() && x.reached() && !x.Request.reachedBy(x.performedNow())
+	return x.ForceAuthn && x.isError() && x.reached() && !x.Request.reachedBy(performed(x.Answers.Completed))
 }
 
 func performed(done []Factor) strength {
@@ -168,21 +148,14 @@ func performed(done []Factor) strength {
 // exchange is an Exchange ready to judge.
 type exchange struct {
 	*Exchange
-	step      Step
 	performed strength // by this exchange and the earlier ones of the session
 	known     bool     // performed is certain
 	refused   string   // why the message before giving up was refused
 }
 
-// newExchange leaves out a refused message if the tester gave up after it: it is no response.
 func newExchange(x *Exchange) *exchange {
-	e := &exchange{Exchange: x}
-	if x.Response != nil && x.Response.Refusal != "" && x.Answers.Abandoned() {
-		c := *x
-		c.Response = nil
-		e.Exchange, e.refused = &c, x.Response.Refusal
-	}
-	return e
+	y, refused := x.Effective()
+	return &exchange{Exchange: y, refused: refused}
 }
 
 func (x *exchange) unready() string {
@@ -437,7 +410,7 @@ func (r Request) reachedBy(s strength) bool {
 // answer applies X-1 to X-5.
 func (j *judge) answer(x *exchange, i int) {
 	// With a remembered device, the factors completed do not tell the strength: S-18 judges that exchange.
-	if asked, _ := x.askedBeyond(SecondFactor, PHRFactor); j.sc.ID == "S-18" && i == 1 && !asked {
+	if asked, _ := x.Answers.AskedBeyond(SecondFactor, PHRFactor); j.sc.ID == "S-18" && i == 1 && !asked {
 		return
 	}
 	switch {
@@ -757,7 +730,7 @@ func judgeS18(j *judge) {
 	if !j.want(0, exactly(single)) {
 		return
 	}
-	if asked, _ := x2.askedBeyond(SecondFactor, PHRFactor); asked {
+	if asked, _ := x2.Answers.AskedBeyond(SecondFactor, PHRFactor); asked {
 		j.note("The second factor was asked for on the remembered device.")
 		j.pend("no factor was skipped, so its effect on the time cannot be judged")
 		return
@@ -793,7 +766,7 @@ func judgeS18(j *judge) {
 
 func judgeS19(j *judge) {
 	x := j.x[0]
-	asked, sure := x.askedBeyond(PHRFactor)
+	asked, sure := x.Answers.AskedBeyond(PHRFactor)
 	switch {
 	case asked || !sure:
 		j.pend("the authenticator was asked for, so the remembered device replaced nothing")
