@@ -296,10 +296,10 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: MUST
 - **Binds**: IdP
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the General MFA identifier and no other.
-- **Precondition**: The SP requested only General MFA. The user completed General MFA without a phishing-resistant factor. The second factor may have been enrolled for the first time during the request.
+- **Precondition**: The SP requested only General MFA. The user completed General MFA without a phishing-resistant factor. The second factor may have been enrolled for the first time during the request, or its challenge skipped on a remembered device.
 - **Scope**: In
 - **Applies to**: IdPs that offer General MFA; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-8](#a-8), [A-13](#a-13), [A-15](#a-15), [A-17](#a-17)
+- **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-13](#a-13), [A-15](#a-15), [A-17](#a-17)
 
 #### R-4.2.2.1-b
 
@@ -335,9 +335,9 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: MUST
 - **Binds**: IdP
 - **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place. If no response arrives, the SP cannot tell whether returning one was reasonably possible.
-- **Precondition**: The SP requested General MFA. The IdP performed neither General nor Phishing-Resistant MFA, for example because the user completed a single factor.
+- **Precondition**: The SP requested General MFA. The IdP performed neither General nor Phishing-Resistant MFA, for example because the user completed a single factor on a device that is not remembered.
 - **Scope**: In
-- **Ambiguities**: [A-8](#a-8), [A-9](#a-9)
+- **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-9](#a-9)
 
 #### R-4.2.2.2-a
 
@@ -372,7 +372,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: MUST NOT
 - **Binds**: IdP
 - **Observable**: Partly. An identifier in the `<saml:AuthnContextClassRef>` of the assertion is visible. The bypass happens inside the IdP, and the SP cannot know of it.
-- **Precondition**: A factor was bypassed or omitted, and someone other than the SP knows it. The clause does not depend on what the SP requested.
+- **Precondition**: A factor was bypassed or omitted, and someone other than the SP knows it. For General MFA, a challenge skipped on a remembered device does not count (A-1). The clause does not depend on what the SP requested.
 - **Scope**: In
 - **Ambiguities**: [A-1](#a-1)
 
@@ -540,7 +540,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. The assertion does not list the factors used; only the user sees the prompts.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
-- **Ambiguities**: [A-5](#a-5)
+- **Ambiguities**: [A-1](#a-1), [A-5](#a-5)
 
 #### R-4.2.5-c
 
@@ -552,7 +552,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. Only the user sees the interaction.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
-- **Ambiguities**: [A-5](#a-5)
+- **Ambiguities**: [A-1](#a-1), [A-5](#a-5)
 
 ### §4.2.6 Error Handling
 
@@ -831,7 +831,8 @@ preference. Those with a **Decision** by the maintainer are settled, except for 
 
 **Criterion**: ambiguities are decided by what the profile says and, where it is silent or allows two readings, by
 what the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0* (V1.0, 10 June 2026) says.
-The profile prevails over the guide. No other source is used.
+The profile prevails over the guide. No other source is used, except in A-1, where neither settles the case
+and the maintainer decides by the purpose of the profile.
 
 ### A-1
 
@@ -844,7 +845,14 @@ The profile prevails over the guide. No other source is used.
 
 **Consequence**: The same response is a breach of a MUST NOT under the first reading and conforms under the second.
 
-**Entries**: R-4.2.2.3-a, R-4.2.4-b, R-4.2.4.4-a
+**Entries**: R-4.2.2.1-a, R-4.2.2.1-d, R-4.2.2.3-a, R-4.2.4-b, R-4.2.4.4-a, R-4.2.5-b, R-4.2.5-c
+
+**Decision** (2026-12-23): Reading 2, for General MFA. An IdP that skips the second-factor challenge on a remembered device may assert the identifier, provided that the time does not move because of it (§4.2.4, §4.2.4.4). Asking for the factor again also conforms. The suite accepts both and records which one happened. **Still open**: whether this extends to Phishing-Resistant MFA. Source: Maintainer’s decision, based on the purpose of the profile; the guide does not cover the case.
+
+- **Reason**: General MFA is meant to make a stolen or guessed password insufficient (§1.4). That holds on a remembered device, because someone who has only the password does not have the device. The example in §4.2.2.3, “fail open”, is a factor that is missing, not one that is remembered. §4.2.4.4 mentions “Remember me” among the rules that apply when asserting, and the profile sets no limit on the age of the factors (§4.2.4).
+- **Limit**: with forced authentication the cookie does not replace the factor; §4.2.5 asks for user interaction in each one.
+- **Unchanged**: R-4.2.2.3-a still covers the omission of a factor without a remembered device.
+- **Reading 1** is stricter and always conforms: an IdP may refuse to assert the identifier on a remembered device.
 
 ### A-2
 
