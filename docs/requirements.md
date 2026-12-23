@@ -42,8 +42,8 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 | Observable | Entries | In | Manual check | Out |
 |---|---|---|---|---|
-| Yes | 19 | 15 | 0 | 4 |
-| Partly | 14 | 13 | 0 | 1 |
+| Yes | 21 | 17 | 0 | 4 |
+| Partly | 12 | 11 | 0 | 1 |
 | No | 27 | 0 | 17 | 10 |
 
 ## Section 3: definitions
@@ -334,8 +334,8 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Section**: 4.2.2.1
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place. If no response arrives, the SP cannot tell whether returning one was reasonably possible.
-- **Precondition**: The SP requested General MFA. The IdP performed neither General nor Phishing-Resistant MFA, for example because the user completed a single factor on a device that is not remembered.
+- **Observable**: Yes. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place. When the IdP knows on its own that it cannot satisfy the request, no response is a breach (A-9).
+- **Precondition**: The SP requested General MFA. The IdP performed neither General nor Phishing-Resistant MFA, for example because the user completed a single factor on a device that is not remembered. Either the IdP knew it on its own, without the user, or it answered the SP. If it depends on the user and the SP gets no answer, only R-4.2.6-a applies (A-9).
 - **Scope**: In
 - **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-9](#a-9)
 
@@ -359,8 +359,8 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Section**: 4.2.2.2
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place. If no response arrives, the SP cannot tell whether returning one was reasonably possible.
-- **Precondition**: The SP requested only Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only, or a remembered device replaced the phishing-resistant factor.
+- **Observable**: Yes. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place. When the IdP knows on its own that it cannot satisfy the request, no response is a breach (A-9).
+- **Precondition**: The SP requested only Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only, or a remembered device replaced the phishing-resistant factor. Either the IdP knew it on its own, without the user, or it answered the SP. If it depends on the user and the SP gets no answer, only R-4.2.6-a applies (A-9).
 - **Scope**: In
 - **Ambiguities**: [A-1](#a-1), [A-7](#a-7), [A-9](#a-9), [A-19](#a-19)
 
@@ -563,8 +563,8 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Section**: 4.2.6
 - **Level**: SHOULD
 - **Binds**: IdP
-- **Observable**: Partly. An error response is visible. If none arrives, the SP cannot tell a stranded user from one who gave up.
-- **Precondition**: The SP requested a strength the IdP cannot satisfy for this user.
+- **Observable**: Partly. An error response is visible. If none arrives, the SP cannot tell whether the IdP offered the user a way back.
+- **Precondition**: The SP requested a strength that the IdP cannot satisfy because of the user: they lack the factor or fail it. If the IdP knows on its own, the MUST of §4.2.2 applies instead (A-9).
 - **Scope**: In
 - **Ambiguities**: [A-9](#a-9)
 
@@ -827,11 +827,11 @@ Sentences of sections 3 and 4 that create no obligation.
 ## Ambiguities
 
 Points where the text allows more than one reading, or two clauses clash. The order of the readings is not a
-preference. Those with a **Decision** by the maintainer are settled, except for what it leaves open; the rest are open.
+preference. All have a **Decision** by the maintainer; A-5 leaves one case undecided.
 
 **Criterion**: ambiguities are decided by what the profile says and, where it is silent or allows two readings, by
 what the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0* (V1.0, 10 June 2026) says.
-The profile prevails over the guide. No other source is used, except in A-1, A-3 and A-5, where neither settles
+The profile prevails over the guide. No other source is used, except in A-1, A-3, A-5 and A-9, where neither settles
 the case and the maintainer decides.
 
 ### A-1
@@ -985,6 +985,11 @@ the case and the maintainer decides.
 **Consequence**: Decides the result when the user ends on an IdP page and the SP gets nothing, and who judges what was possible.
 
 **Entries**: R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.6-a
+
+**Decision** (2026-12-23): Reading 2, with the limit made precise. If the IdP knows on its own, without the user, that it cannot satisfy the request (for example, it does not offer the requested strength), returning the error is reasonably possible and the MUST of §4.2.2 applies: no error is a breach. If it depends on the user (who lacks the factor, fails it, or can enrol or recover it), it is not a MUST: the IdP may keep the user on its pages while they try. Offering a way back to the SP with the error is then the recommendation of §4.2.6; not having one is reported as departing from a SHOULD, not as a breach. Source: Maintainer’s decision.
+
+- **Reason**: the text makes the MUST conditional on “if it is reasonably possible” and repeats it as a SHOULD in §4.2.6. The IdP cannot know when the user has given up, and an automatic error at the first failure would expel someone who was about to succeed.
+- **Content of the error**: when the IdP returns it, A-10 applies.
 
 ### A-10
 
