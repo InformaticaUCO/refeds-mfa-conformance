@@ -119,3 +119,26 @@ func TestExchangeOfAClosedReportKeepsItsMessage(t *testing.T) {
 	c.shows("closed", c.open(a.Exchanges[0], http.StatusConflict),
 		[]string{"The report is not open", "Continue it in the home page, in another window, and then reload this one.", `<a href="/">Home</a>`}, []string{"Back to"})
 }
+
+func TestResponseToAReplacedAttemptPromisesNoQuestions(t *testing.T) {
+	c := setup(t)
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/S-06/attempts", nil, &a)
+	_, _, h := c.do(http.MethodGet, a.Exchanges[0].StartURL, "", "")
+	c.post("/scenarios/S-06/attempts", nil)
+	_, msg, relay := c.idp.SignIn(h.Get("Location"), a.Exchanges[0].Complete, 0)
+	_, body, _ := c.post("/saml/acs", url.Values{"SAMLResponse": {msg}, "RelayState": {relay}})
+	c.shows("replaced", body, []string{"Response recorded", "was started again, so this response does not count", `href="/scenarios/S-06">Back to S-06</a>`}, []string{"questions"})
+}
+
+func TestFailedFormsLeadToTheirScenario(t *testing.T) {
+	c := setup(t)
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/S-06/attempts", nil, &a)
+	for _, action := range []string{"restart", "answers"} {
+		_, body, _ := c.post("/exchanges/"+a.Exchanges[0].ID+"/"+action, url.Values{"scenario": {"S-06"}, "asked": {"password"}, "q2": {"trying"}})
+		c.shows(action, body, []string{"Not possible", `href="/scenarios/S-06">Back to S-06</a>`}, nil)
+		_, body, _ = c.post("/exchanges/"+a.Exchanges[0].ID+"/"+action, url.Values{"scenario": {"none"}, "asked": {"password"}, "q2": {"trying"}})
+		c.shows(action+" of no scenario", body, []string{"Not possible", `<a href="/">Home</a>`}, nil)
+	}
+}

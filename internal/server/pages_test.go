@@ -450,3 +450,15 @@ func TestOpenHere(t *testing.T) {
 		c.shows(tt.id+", exchange 2", c.page("/scenarios/"+tt.id), []string{copyIt, link(1), once, same}, []string{clean, before, "a fresh one"})
 	}
 }
+
+// The IdP has answered, so nothing else may arrive.
+func TestRefusedResponseDoesNotAskToWait(t *testing.T) {
+	c := setup(t)
+	for id, summary := range map[string]string{"S-03": "No valid response arrives", "S-20": "Try the login again"} {
+		var a attempt
+		c.json(http.MethodPost, "/api/scenarios/"+id+"/attempts", nil, &a)
+		c.respond(a.Exchanges[0], "bm8=")
+		c.shows(id, c.page("/scenarios/"+id), []string{"Response refused", "<summary>" + summary + "</summary>", "/restart"},
+			[]string{"nothing to answer until", "The login was lost", "the window was closed"})
+	}
+}

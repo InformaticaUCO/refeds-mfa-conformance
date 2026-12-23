@@ -148,16 +148,16 @@ func find(attempts []*suite.Attempt, id string) (*suite.Attempt, int) {
 	return nil, 0
 }
 
-// Place returns the scenario of an exchange and its number there, also if the attempt does not fit any more. The scenario is empty if
-// there is no such exchange.
-func (r *Run) Place(id string) (scenario string, number int) {
+// Place returns the scenario of an exchange, empty if there is none, its number there and whether a later attempt replaced it.
+func (r *Run) Place(id string) (scenario string, number int, replaced bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	a, i := find(r.attempts, id)
 	if a == nil {
-		return "", 0
+		return "", 0, false
 	}
-	return a.Scenario, i + 1
+	later := r.attempts[slices.Index(r.attempts, a)+1:]
+	return a.Scenario, i + 1, slices.ContainsFunc(later, func(b *suite.Attempt) bool { return b.Scenario == a.Scenario })
 }
 
 // find returns an exchange that can be changed, and the scenario it belongs to.

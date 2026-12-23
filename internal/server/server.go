@@ -138,7 +138,7 @@ func (h *server) start(w http.ResponseWriter, r *http.Request) {
 	var req *sp.Request
 	var scenario string
 	err := h.reports.With(id, func(open *run.Run) (err error) {
-		scenario, _ = open.Place(id)
+		scenario, _, _ = open.Place(id)
 		req, err = open.Begin(id)
 		return err
 	})
@@ -169,8 +169,9 @@ func (h *server) acs(w http.ResponseWriter, r *http.Request) {
 	relayState := r.PostForm.Get("RelayState")
 	var scenario, refusal string
 	var number int
+	var replaced bool
 	err := h.reports.With(relayState, func(open *run.Run) (err error) {
-		scenario, number = open.Place(relayState)
+		scenario, number, replaced = open.Place(relayState)
 		_, refusal, err = open.Receive(relayState, r.PostForm.Get("SAMLResponse"))
 		return err
 	})
@@ -184,6 +185,10 @@ func (h *server) acs(w http.ResponseWriter, r *http.Request) {
 	}
 	if refusal != "" {
 		h.message(w, http.StatusBadRequest, "Response refused", refusal+". The exchange is still open: it waits for a valid response.", scenario)
+		return
+	}
+	if replaced {
+		h.message(w, http.StatusOK, "Response recorded", scenario+" was started again, so this response does not count.", scenario)
 		return
 	}
 	render(w, http.StatusOK, "message.html", map[string]string{"Title": "Response recorded", "Text": "Now answer the questions of the scenario.",
@@ -364,7 +369,7 @@ func (h *server) answerForm(w http.ResponseWriter, r *http.Request) {
 		a.StillTrying, a.WayOut = &no, &no
 	}
 	if err := h.answer(r.PathValue("id"), a); err != nil {
-		h.fail(w, err)
+		h.failIn(w, err, formScenario(r))
 		return
 	}
 	back(w, r)
@@ -373,20 +378,27 @@ func (h *server) answerForm(w http.ResponseWriter, r *http.Request) {
 func (h *server) restartForm(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	if err := h.restart(r.PathValue("id")); err != nil {
-		h.fail(w, err)
+		h.failIn(w, err, formScenario(r))
 		return
 	}
 	back(w, r)
 }
 
+// formScenario is empty if the form names no scenario of the suite.
+func formScenario(r *http.Request) string {
+	if sc := suite.Find(r.PostFormValue("scenario")); sc != nil {
+		return sc.ID
+	}
+	return ""
+}
+
 // back returns to the page of the scenario in the form.
 func back(w http.ResponseWriter, r *http.Request) {
-	back := suite.Find(r.PostFormValue("scenario"))
-	if back == nil {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
+	to := "/"
+	if id := formScenario(r); id != "" {
+		to = "/scenarios/" + id
 	}
-	http.Redirect(w, r, "/scenarios/"+back.ID, http.StatusSeeOther)
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
