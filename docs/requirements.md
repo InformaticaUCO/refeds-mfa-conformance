@@ -259,7 +259,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Observable**: Yes. In the `<RequestedAuthnContext>` of the request, which the SP itself writes.
 - **Precondition**: The SP sends a request.
 - **Scope**: Out: binds the SP, not the IdP under test
-- **Ambiguities**: [A-13](#a-13)
+- **Ambiguities**: [A-13](#a-13), [A-23](#a-23)
 
 #### R-4.2.1-c
 
@@ -332,9 +332,9 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Level**: MUST
 - **Binds**: IdP
 - **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place, which is a breach. If no response arrives, the SP cannot tell “not yet” from “never” without a timeout and an operator (A-9).
-- **Precondition**: The SP requested only General MFA. The IdP performed neither General nor Phishing-Resistant MFA, for example because the user completed a single factor on a device that is not remembered. The IdP could send a response, and the user is no longer trying (A-9). The cause does not matter.
+- **Precondition**: The request carries only identifiers of the profile: General MFA, alone or together with Phishing-Resistant MFA. The IdP performed neither strength, for example because the user completed a single factor on a device that is not remembered. The IdP could send a response, and the user is no longer trying, which the operator declares (A-9). The cause does not matter.
 - **Scope**: In
-- **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-9](#a-9)
+- **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-9](#a-9), [A-23](#a-23)
 
 #### R-4.2.2.2-a
 
@@ -357,9 +357,9 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Level**: MUST
 - **Binds**: IdP
 - **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place, which is a breach. If no response arrives, the SP cannot tell “not yet” from “never” without a timeout and an operator (A-9).
-- **Precondition**: The SP requested only Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only, or a remembered device replaced the phishing-resistant factor. The IdP could send a response, and the user is no longer trying (A-9). The cause does not matter.
+- **Precondition**: The SP requested only Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only, or a remembered device replaced the phishing-resistant factor. The IdP could send a response, and the user is no longer trying, which the operator declares (A-9). The cause does not matter.
 - **Scope**: In
-- **Ambiguities**: [A-1](#a-1), [A-7](#a-7), [A-9](#a-9), [A-19](#a-19)
+- **Ambiguities**: [A-1](#a-1), [A-7](#a-7), [A-9](#a-9), [A-19](#a-19), [A-23](#a-23)
 
 #### R-4.2.2.3-a
 
@@ -563,9 +563,9 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: Partly. An error response is visible. If none arrives, the SP cannot tell “not yet” from “never” without a timeout and an operator (A-9).
-- **Precondition**: The IdP cannot satisfy the requested strength, in a case that §4.2.2.1 and §4.2.2.2 do not cover; where they do, their MUST applies instead (A-9).
+- **Precondition**: The IdP cannot satisfy the requested strength, in a case that §4.2.2.1 and §4.2.2.2 do not cover; where they do, their MUST applies instead (A-9). Few cases are left: a requested strength that is not of the profile, or no way to send a response.
 - **Scope**: In
-- **Ambiguities**: [A-9](#a-9)
+- **Ambiguities**: [A-9](#a-9), [A-23](#a-23)
 
 #### R-4.2.6-b
 
@@ -843,7 +843,7 @@ Sentences of sections 3 and 4 that create no obligation, and one passage of §1.
 
 Points where the text allows more than one reading, or two clauses clash. The order of the readings is not a
 preference. **Entries** lists the entries whose reading depends on the point; those that cite it only in
-**Applies to** are not repeated. All have a **Decision** by the maintainer.
+**Applies to** are not repeated. All have a **Decision** by the maintainer, except A-23, which is open.
 
 **Criterion**: ambiguities are decided by what the profile says and, where it is silent or allows two readings, by
 what the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0* (V1.0, 10 June 2026) says.
@@ -1008,7 +1008,9 @@ the case and the maintainer decides.
 **Decision** (2026-12-23): Reading 2. “Reasonably possible” means that sending the response is technically possible. If the SP requested General or Phishing-Resistant MFA, the IdP does not perform it and it can send a response, the error is a MUST, whatever the cause (§4.2.2). §4.2.6 is the general recommendation for the cases that §4.2.2.1 and §4.2.2.2 do not cover. If the IdP answers the SP without having performed the requested MFA, the answer must be the error; an assertion with another value is a breach. Source: Maintainer’s decision, revised after an independent review against the profile.
 
 - **Reason**: the text does not distinguish between causes. A MUST limited to what the IdP cannot do by itself, without the user, is not in it.
-- **While the user is still trying** (retrying a code, enrolling or recovering a factor), the IdP has not yet failed to satisfy the request and there is nothing to judge.
+- **While the user is still trying** (retrying a code, enrolling or recovering a factor), the IdP has not yet failed to satisfy the request and there is nothing to judge. The profile does not define when the user stops trying: the operator declares it, and a user left with no way forward or back counts as a breach only from then on.
+- **What is left for §4.2.6**: almost nothing that the suite can test, only a requested strength that is not of the profile. If no response can be sent, there is nothing to observe.
+- **Not covered**: a request that mixes an identifier of the profile with another value (A-23).
 - **Content of the error**: when the IdP returns it, A-10 applies.
 
 ### A-10
@@ -1208,6 +1210,20 @@ The response examples in Appendix A.1 have line breaks around the identifier, an
 **Entries**: R-4.4-b, R-4.4-d
 
 **Decision** (2026-12-23): Reading 1. On the `claims` parameter, the text binds only the OP. Still out of scope. Source: the profile, §4.4.
+
+### A-23
+
+**Requests that mix an identifier of the profile with another value**
+
+§4.2.1 says the SP SHOULD request exactly one of the two strengths “and no other authentication context values”, so an SP may still send both kinds together. §4.2.2.1 and §4.2.2.2 apply “If the SP/RP requests” General or Phishing-Resistant MFA, and do not mention a request that also carries another value.
+
+1. §4.2.2 applies, because the SP did request MFA. If the IdP does not perform it, it must return the error; answering with the other value is a breach.
+2. The IdP may satisfy any of the requested values, as A-13 decides for the two identifiers. Answering with the other value conforms.
+3. The response is outside the profile and is not judged, as A-13 decides for a Comparison other than exact.
+
+**Consequence**: Decides the result when the IdP performs a single factor and answers with the other value that the SP requested.
+
+**Entries**: R-4.2.1-b, R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.6-a
 
 ## Keyword check
 
