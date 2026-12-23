@@ -151,11 +151,22 @@ The declarations decide which scenarios are available and which requirements are
 
 ## Read the report
 
-`report.html` is a single file that opens without a network. It starts with the overall state and
-what is not met. Click a counter to filter by outcome, or search by ID, text, reason or XML; the
-filters are kept in the address. Each result links to its scenario, with the messages as they were
-received. Without JavaScript, everything can be read but not filtered. Printing includes everything,
-also what is filtered out.
+`report.html` is a single file that opens without a network. It has five tabs:
+
+| Tab | Content |
+|---|---|
+| Summary | The overall state, the problems found, the most serious first, and what is still to be judged and how |
+| Requirements | The result of each requirement, with the scenarios behind it |
+| Scenarios | What each one tests, what happened and the messages as they were received |
+| Manual checks | What an SP cannot see |
+| Settings | The declarations and the clock tolerance |
+
+A problem groups the results with the same cause, so one problem may affect several requirements.
+Open it to see what was tried, what the IdP answered, what the profile expects and, if the
+evidence points somewhere, where to look.
+
+The tab and the filters are kept in the address. Without JavaScript the tabs are sections of one
+page, without filters. Printing includes everything, also what is filtered out.
 
 | Outcome | Meaning |
 |---|---|

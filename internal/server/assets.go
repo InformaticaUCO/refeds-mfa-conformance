@@ -55,6 +55,7 @@ var viewFuncs = template.FuncMap{
 	"timeline":     timeline,
 	"xml":          newXMLView,
 	"exact":        exact,
+	"terms":        func() []string { return []string{termGeneral, termPHR, termInstant, termSecond} },
 	"reportScript": func() template.JS { return template.JS(reportJS) }, //nolint:gosec // our own file, verbatim to match its hash
 	"liveScript":   func() template.JS { return template.JS(liveJS) },   //nolint:gosec // the same
 }
