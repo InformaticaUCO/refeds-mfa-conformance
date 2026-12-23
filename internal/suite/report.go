@@ -60,22 +60,21 @@ func NewReport(c Settings, idp string, attempts []*Attempt, now time.Time) *Repo
 		Generated: now.UTC(), Disclaimer: Disclaimer, IdP: idp, Declarations: c.Declarations, Tolerance: c.Tolerance.String(),
 		Summary: map[Outcome]int{}, Warnings: []string{}, Entries: []EntryReport{}, Scenarios: []ScenarioReport{},
 	}
-	last, count := map[string]*Attempt{}, map[string]int{}
-	for _, a := range attempts {
-		last[a.Scenario] = a
-		count[a.Scenario]++
-	}
 	byEntry := map[string][]Verdict{}
 	reasons := map[string][]Verdict{}
 	for _, s := range Scenarios {
 		s, missing := s.For(c.Declarations)
-		sr := ScenarioReport{ID: s.ID, Title: s.Title, Missing: missing, Attempts: count[s.ID], Verdicts: []Verdict{}}
-		if len(missing) > 0 {
+		last, count, stale := s.last(c, attempts)
+		sr := ScenarioReport{ID: s.ID, Title: s.Title, Missing: missing, Attempts: count, Verdicts: []Verdict{}}
+		switch {
+		case len(missing) > 0:
 			sr.NotJudged = []string{fmt.Sprintf("needs the declarations %v", missing)}
-		} else {
+		case stale:
+			sr.NotJudged = []string{"the last attempt does not fit the current declarations or clock tolerance: repeat the scenario"}
+		default:
 			var xs []*Exchange
-			if a := last[s.ID]; a != nil {
-				xs = a.Exchanges
+			if last != nil {
+				xs = last.Exchanges
 			}
 			res := s.Judge(c, xs)
 			sr.Verdicts, sr.NotJudged, sr.Notes, sr.Exchanges = append(sr.Verdicts, res.Verdicts...), res.Pending, res.Notes, xs
@@ -112,6 +111,40 @@ func NewReport(c Settings, idp string, attempts []*Attempt, now time.Time) *Repo
 	}
 	r.HasNotMet = r.Summary[NotMet] > 0
 	return r
+}
+
+// Fits says that the attempt sent the requests of the scenario, already adapted to the declarations, and left its waits.
+func (s *Scenario) Fits(c Settings, a *Attempt) bool {
+	if len(a.Exchanges) != len(s.Steps) {
+		return false
+	}
+	for i, x := range a.Exchanges {
+		step := s.Steps[i]
+		if x.Request != step.Request || x.ForceAuthn != step.ForceAuthn {
+			return false
+		}
+		if i > 0 && !x.Sent.IsZero() && x.Sent.Sub(a.Exchanges[i-1].Received) < step.MinWait(c) {
+			return false
+		}
+	}
+	return true
+}
+
+// last returns the attempt to judge and how many fit. If the last one is stale there is none: the tester had replaced those before it.
+func (s *Scenario) last(c Settings, attempts []*Attempt) (last *Attempt, count int, stale bool) {
+	for _, a := range attempts {
+		if a.Scenario != s.ID {
+			continue
+		}
+		if stale = !s.Fits(c, a); !stale {
+			last = a
+			count++
+		}
+	}
+	if stale {
+		return nil, 0, true
+	}
+	return last, count, false
 }
 
 func failed(vs []Verdict) bool {

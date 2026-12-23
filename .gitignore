@@ -2,6 +2,7 @@
 /sp-key.pem
 /sp-cert.pem
 /report/
+/runs/
 /refeds-mfa-conformance
 /data/
 /sp-metadata.xml

@@ -2,5 +2,6 @@
 config.json
 sp-*.pem
 report
+runs
 data
 sp-metadata.xml
