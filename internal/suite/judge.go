@@ -485,9 +485,18 @@ func (j *judge) ownTime(x *exchange, id string) {
 
 // bypass is the check of S-04: an identifier without the factors.
 func (j *judge) bypass(x *exchange) {
-	if x.Response != nil {
+	if x.Response != nil && !j.cancelled(x) {
 		j.check(!x.hasIdentifier(), j.sc.ID, "no identifier asserted", "identifier asserted with a factor missing", "R-4.2.2.3-a")
 	}
+}
+
+// cancelled says that no factor can have been bypassed, because the tester completed none of those asked for. An identifier is wrong anyway.
+func (j *judge) cancelled(x *exchange) bool {
+	if x.hasIdentifier() || x.askedNothing() || len(x.Answers.Completed) > 0 {
+		return false
+	}
+	j.pend("the tester completed nothing, so no factor can have been bypassed: repeat the scenario and complete the password")
+	return true
 }
 
 func judgeS01(j *judge) {
@@ -736,14 +745,17 @@ func judgeS19(j *judge) {
 	switch {
 	case x.asked(PHRFactor):
 		j.pend("the authenticator was asked for, so the remembered device replaced nothing")
-	case x.Response != nil:
+	case x.Response != nil && !j.cancelled(x):
 		j.check(!x.has(PHRID), "S-19", "no Phishing-Resistant identifier asserted",
 			"a remembered device replaced the phishing-resistant factor (A-1)", "R-4.2.2.3-a")
 	}
 }
 
 func judgeS20(j *judge) {
-	if j.x[0].Response == nil {
+	if x := j.x[0]; x.Response == nil {
+		if j.cancelled(x) {
+			return
+		}
 		j.met("S-20", "no identifier asserted: the IdP failed closed; what is missing is the error", "R-4.2.2.3-a")
 		return
 	}

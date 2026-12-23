@@ -320,6 +320,9 @@ func (p *IdP) sign(el *etree.Element) *etree.Element {
 	return s
 }
 
+// FreshBrowser forgets the session.
+func (p *IdP) FreshBrowser() { p.session = session{} }
+
 // SessionStart is the time of the first factor of the session.
 func (p *IdP) SessionStart() time.Time { return p.session.first }
 

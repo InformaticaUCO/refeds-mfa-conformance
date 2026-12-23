@@ -292,6 +292,27 @@ func TestEvidenceNeedsConfirmedAnswers(t *testing.T) {
 	}
 }
 
+// If the tester cancels at the password, no factor was bypassed.
+func TestNothingCompleted(t *testing.T) {
+	const nothingDone = "the tester completed nothing"
+	no, g := failure(StatusNoAuthnContext), assertion(at(0, 0), GeneralID)
+	unjudged, met := map[string]Outcome{"R-4.2.2.3-a": NotJudged}, map[string]Outcome{"R-4.2.2.3-a": Met}
+	cancelled := func(o *Observation) []turn { return []turn{{pwAgain, nil, o, 0, 0}} }
+	atOnce := []turn{{nothing, nil, no, 0, 0}}
+	check(t, []judged{
+		{name: "cancelled", id: "S-04", turns: cancelled(no), why: nothingDone, want: unjudged, quiet: true},
+		{name: "cancelled", id: "S-07", turns: cancelled(no), why: nothingDone, want: unjudged, quiet: true},
+		{name: "cancelled", id: "S-19", turns: cancelled(no), why: nothingDone, want: unjudged, quiet: true},
+		{name: "cancelled", id: "S-20", turns: cancelled(no), why: nothingDone, want: unjudged, quiet: true},
+		{name: "cancelled and stranded", id: "S-20", turns: cancelled(nil), why: nothingDone, want: unjudged, quiet: true, fails: []string{"R-4.2.2.1-d"}},
+		{name: "cancelled, identifier asserted", id: "S-04", turns: cancelled(g), fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}},
+		{name: "IdP without MFA, error at once", id: "S-04", turns: atOnce, want: met},
+		{name: "IdP without MFA, error at once", id: "S-07", turns: atOnce, want: met},
+		{name: "IdP without MFA, error after the password", id: "S-04", turns: []turn{{pwAgain, pwAgain, no, 0, 0}}, want: met},
+		{name: "stranded after the password", id: "S-20", turns: []turn{{gen, pwAgain, nil, 0, 0}}, want: met, fails: []string{"R-4.2.2.1-d"}},
+	})
+}
+
 // After a restart, a time outside the exchange may be that of the lost login.
 func TestTimesAfterARestart(t *testing.T) {
 	x := func(n int, r Request, asked []Factor, o *Observation, restarted bool) *Exchange {

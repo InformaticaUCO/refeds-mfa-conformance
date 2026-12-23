@@ -244,6 +244,7 @@ not the one the scenario needs, the rule for the strength performed applies and 
 - **Checks**:
   - X-3
   - An identifier: also R-4.2.2.3-a not met. Any other response: R-4.2.2.3-a met
+  - Something was asked for, nothing was completed and there is no identifier: R-4.2.2.3-a is not judged, because no factor can have been bypassed
 
 ### S-05 General MFA requested, Phishing-Resistant MFA performed
 
@@ -389,7 +390,7 @@ not the one the scenario needs, the rule for the strength performed applies and 
 - **Browser**: as P, sign in with the password and complete only what the IdP asks for
 - **Request**: `phr`
 - **Checks**:
-  - The authenticator was not asked for: X-5, and R-4.2.2.3-a not met with the Phishing-Resistant identifier, met with any other response (A-1)
+  - The authenticator was not asked for: X-5, and R-4.2.2.3-a not met with the Phishing-Resistant identifier, met with any other response (A-1). Not judged if the user completed nothing of what was asked for
   - It was asked for: X-4, and R-4.2.2.3-a is not judged
 
 ### S-20 Factor bypassed by the IdP
@@ -401,7 +402,7 @@ not the one the scenario needs, the rule for the strength performed applies and 
 - **Checks**:
   - Those of S-04
   - No response, and the user has no way forward or back (Q-2): the IdP failed closed. R-4.2.2.3-a met, because it asserted no
-    identifier, and R-4.2.2.1-d not met by X-3, because the error is missing (A-9)
+    identifier, unless the user completed nothing of what was asked for, and R-4.2.2.1-d not met by X-3, because the error is missing (A-9)
 
 ### S-21 Strength that is not of the profile
 
