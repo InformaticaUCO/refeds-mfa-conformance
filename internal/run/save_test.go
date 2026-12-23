@@ -14,7 +14,7 @@ func TestNothingChangesIfItCannotBeSaved(t *testing.T) {
 	full := errors.New("disk full")
 	r, idp := setup(t, all)
 	var broken bool
-	r.save = func([]*suite.Attempt) error {
+	r.save = func(content) error {
 		if broken {
 			return full
 		}
@@ -22,11 +22,11 @@ func TestNothingChangesIfItCannotBeSaved(t *testing.T) {
 	}
 	refuses := func(what string, op func() error) {
 		t.Helper()
-		before, _ := json.Marshal(r.attempts)
+		before, _ := json.Marshal([]any{r.attempts, r.checks})
 		broken = true
 		err := op()
 		broken = false
-		if after, _ := json.Marshal(r.attempts); !errors.Is(err, full) || string(after) != string(before) {
+		if after, _ := json.Marshal([]any{r.attempts, r.checks}); !errors.Is(err, full) || string(after) != string(before) {
 			t.Errorf("%s: %v\n%s\n%s", what, err, before, after)
 		}
 	}
@@ -59,6 +59,7 @@ func TestNothingChangesIfItCannotBeSaved(t *testing.T) {
 	if err := r.Answer(id, ans); err != nil {
 		t.Fatal(err)
 	}
+	refuses("check", func() error { return r.Declare("R-3.1-a", yes("")) })
 	refuses("reset", r.Reset)
 }
 

@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,12 +26,18 @@ type Run struct {
 	read     func(encoded, requestID string, now time.Time) *suite.Observation
 	idp      string
 	now      func() time.Time
-	save     func([]*suite.Attempt) error // nil: only in memory
-	changed  func()                       // after each change, with the lock held; nil if nobody has to know
+	save     func(content) error // nil: only in memory
+	changed  func()              // after each change, with the lock held; nil if nobody has to know
 
-	mu       sync.Mutex
-	closed   bool
-	attempts []*suite.Attempt // and its exchanges are never changed, only replaced
+	mu     sync.Mutex
+	closed bool
+	content
+}
+
+// content is what changes in a report. Nothing in it is changed, only replaced.
+type content struct {
+	attempts []*suite.Attempt
+	checks   map[string]suite.CheckAnswer // the manual checks that the operator answered
 }
 
 // Errors that a caller may tell apart.
@@ -64,17 +72,17 @@ func (r *Run) ID() string { return r.id }
 // Settings of the run.
 func (r *Run) Settings() suite.Settings { return r.settings }
 
-// commit is the only way to change the attempts: if they cannot be saved, nothing changes.
-func (r *Run) commit(attempts []*suite.Attempt) error {
+// commit is the only way to change the content: if it cannot be saved, nothing changes.
+func (r *Run) commit(c content) error {
 	if r.closed {
 		return ErrClosed
 	}
 	if r.save != nil {
-		if err := r.save(attempts); err != nil {
+		if err := r.save(c); err != nil {
 			return fmt.Errorf("the change could not be saved: %w", err)
 		}
 	}
-	r.attempts = attempts
+	r.content = c
 	if r.changed != nil {
 		r.changed()
 	}
@@ -87,7 +95,7 @@ func (r *Run) replace(a *suite.Attempt, i int, x suite.Exchange) error {
 	b.Exchanges[i] = &x
 	as := slices.Clone(r.attempts)
 	as[slices.Index(as, a)] = b
-	return r.commit(as)
+	return r.commit(content{as, r.checks})
 }
 
 // close ends the changes, once those under way have ended. It can still be read.
@@ -125,7 +133,7 @@ func (r *Run) Start(scenario string) (*suite.Attempt, error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err := r.commit(append(slices.Clip(r.attempts), a)); err != nil {
+	if err := r.commit(content{append(slices.Clip(r.attempts), a), r.checks}); err != nil {
 		return nil, err
 	}
 	return clone(a), nil
@@ -331,21 +339,60 @@ func (r *Run) Exchange(id string) (x *suite.Exchange, notBefore time.Time, err e
 	return clone(a).Exchanges[i], from, nil
 }
 
-// Reset forgets every attempt.
-func (r *Run) Reset() error { return r.replaceAll(nil) }
-
-func (r *Run) replaceAll(attempts []*suite.Attempt) error {
+// Reset forgets every attempt. The manual checks do not depend on them.
+func (r *Run) Reset() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.commit(attempts)
+	return r.commit(content{checks: r.checks})
+}
+
+func (r *Run) replaceAll(c content) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.commit(c)
+}
+
+// Declare records what the operator answers to a manual check, or forgets it if there is no answer.
+func (r *Run) Declare(entry string, a *suite.CheckAnswer) error {
+	if suite.Question(entry) == "" {
+		return fmt.Errorf("manual check %q: %w", entry, ErrNotFound)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	checks := maps.Clone(r.checks)
+	if a == nil {
+		if _, ok := checks[entry]; !ok {
+			return nil
+		}
+		delete(checks, entry)
+		return r.commit(content{r.attempts, checks})
+	}
+	in := suite.CheckAnswer{Reply: a.Reply, Note: strings.TrimSpace(strings.ReplaceAll(a.Note, "\r\n", "\n")), At: r.now().UTC()}
+	if err := in.Check(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInput, err)
+	}
+	if !slices.ContainsFunc(r.judge(r.content).Entries, func(e suite.EntryReport) bool { return e.ID == entry && e.Question != "" }) {
+		return fmt.Errorf("%s does not apply with the current declarations: %w", entry, ErrState)
+	}
+	if checks == nil {
+		checks = map[string]suite.CheckAnswer{}
+	}
+	checks[entry] = in
+	return r.commit(content{r.attempts, checks})
 }
 
 // Report judges what there is so far.
 func (r *Run) Report() *suite.Report {
 	r.mu.Lock()
-	as := r.attempts
+	c := r.content
 	r.mu.Unlock()
-	return suite.NewReport(r.settings, r.idp, as, r.now())
+	return r.judge(c)
+}
+
+func (r *Run) judge(c content) *suite.Report {
+	rep := suite.NewReport(r.settings, r.idp, c.attempts, r.now())
+	rep.Declare(c.checks)
+	return rep
 }
 
 // clone copies the exchanges. Their responses and answers are never changed, only replaced.

@@ -258,7 +258,7 @@ func TestWholeRunOfConformingIdP(t *testing.T) {
 		"no MFA": {scenarios: 5, na: []string{
 			"R-3.1-a", "R-3.2-a", "R-3.2-b", "R-3.2-c", "R-3.2-d", "R-3.4-a", "R-3.5-a", "R-3.5-b", "R-3.5-c",
 			"R-4.1-a", "R-4.1-b", "R-4.1-c", "R-4.1-d", "R-4.2.2.1-a", "R-4.2.2.1-b", "R-4.2.2.1-c", "R-4.2.2.2-a", "R-4.2.3.1-a", "R-4.2.3.2-a",
-			"R-4.2.3.2-b", "R-4.2.3.2-c", "R-4.2.4-a", "R-4.2.4-b", "R-4.2.4.1-a", "R-4.2.4.2-a", "R-4.2.4.3-a", "R-4.2.4.4-a", "R-4.3-a", "R-4.3-c", "R-4.3-e",
+			"R-4.2.3.2-b", "R-4.2.3.2-c", "R-4.2.4-a", "R-4.2.4-b", "R-4.2.4-c", "R-4.2.4.1-a", "R-4.2.4.2-a", "R-4.2.4.3-a", "R-4.2.4.4-a", "R-4.2.5-b", "R-4.2.5-c", "R-4.3-a", "R-4.3-c", "R-4.3-e",
 		}, notJudged: []string{"R-4.2.5-a", "R-4.3-f"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -294,6 +294,9 @@ func TestWholeRunOfConformingIdP(t *testing.T) {
 			if !slices.Equal(na, tt.na) || !slices.Equal(nj, tt.notJudged) {
 				t.Errorf("not applicable %v\nnot judged %v", na, nj)
 			}
+			if c := contradicted(rep); len(c) > 0 {
+				t.Errorf("nothing speaks against the operator: %v", c)
+			}
 		})
 	}
 }
@@ -308,6 +311,23 @@ type breach struct {
 	fails    []string // exactly the entries that must fail
 	rules    []string // the rules that must have failed
 	also     map[string]suite.Outcome
+}
+
+// contradicted lists the manual checks where a yes goes against the scenarios.
+func contradicted(rep *suite.Report) (out []string) {
+	answers := map[string]suite.CheckAnswer{}
+	for _, e := range rep.Entries {
+		if e.Question != "" {
+			answers[e.ID] = suite.CheckAnswer{Reply: suite.ReplyYes}
+		}
+	}
+	rep.Declare(answers)
+	for _, e := range rep.Entries {
+		if e.Declared != nil && len(e.Declared.ContradictedBy) > 0 {
+			out = append(out, e.ID)
+		}
+	}
+	return out
 }
 
 func assert(refs ...string) func(*fakeidp.Login) {
@@ -541,6 +561,9 @@ func TestAllowed(t *testing.T) {
 			}
 			if !strings.Contains(strings.Join(s.Notes, " "), tt.note) {
 				t.Errorf("notes %q", s.Notes)
+			}
+			if c := contradicted(r.Report()); len(c) > 0 {
+				t.Errorf("nothing speaks against the operator: %v", c)
 			}
 		})
 	}

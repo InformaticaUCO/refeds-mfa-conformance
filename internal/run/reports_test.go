@@ -308,6 +308,8 @@ func TestReportsThatCannotContinue(t *testing.T) {
 		"empty":           {change: func([]byte) []byte { return nil }, why: "damaged"},
 		"null exchange":   {change: edit(func() { saved["attempts"] = []any{map[string]any{"scenario": "S-03", "exchanges": []any{nil}}} }), why: "damaged"},
 		"null attempt":    {change: edit(func() { saved["attempts"] = []any{nil} }), why: "damaged"},
+		"unknown check":   {change: edit(func() { saved["manual_checks"] = map[string]any{"R-9.9-a": map[string]any{"answer": "yes"}} }), why: "damaged"},
+		"invalid answer":  {change: edit(func() { saved["manual_checks"] = map[string]any{"R-3.1-a": map[string]any{"answer": "met"}} }), why: "damaged"},
 		"other version":   {change: edit(func() { saved["version"] = 99; saved["attempts"] = "another format" }), why: "version"},
 		"no version":      {change: func([]byte) []byte { return []byte("{}") }, why: "version"},
 		"other IdP":       {change: edit(func() { saved["idp"] = "https://other.example.org" }), why: "https://other.example.org"},
