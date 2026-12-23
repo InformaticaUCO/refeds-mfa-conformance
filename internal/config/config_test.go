@@ -99,7 +99,7 @@ func TestMetadata(t *testing.T) {
 		case "/away":
 			http.Redirect(w, r, "http://idp.example.org/", http.StatusFound)
 		case "/big":
-			_, _ = w.Write(make([]byte, maxMetadata+2))
+			_, _ = w.Write(make([]byte, MaxMetadata+2))
 		default:
 			http.NotFound(w, r)
 		}
