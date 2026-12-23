@@ -2,15 +2,21 @@ package server
 
 import (
 	"bytes"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/xml"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/crewjam/saml"
 	"github.com/crewjam/saml/samlsp"
 
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/fakeidp"
@@ -24,9 +30,14 @@ type client struct {
 	base string
 	http *http.Client
 	idp  *fakeidp.IdP
+
+	saved   []*suite.Report
+	saveErr error
 }
 
-func setup(t *testing.T) *client {
+func setup(t *testing.T) *client { return setupWith(t, false) }
+
+func setupWith(t *testing.T, sign bool) *client {
 	t.Helper()
 	var h http.Handler
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
@@ -40,14 +51,19 @@ func setup(t *testing.T) *client {
 		t.Fatal(err)
 	}
 	key, cert := fakeidp.Pair("sp")
-	s, err := sp.New(sp.Options{EntityID: "sp", ACS: *acs, Key: key, Certificate: cert, IdP: md})
+	s, err := sp.New(sp.Options{EntityID: "sp", ACS: *acs, Key: key, Certificate: cert, IdP: md, SignRequests: sign})
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := suite.Declarations{General: true, PHR: true, RememberDevice: true, UserG: true, UserP: true, UserPGeneral: true}
 	r := run.New(suite.Settings{Declarations: d, Tolerance: time.Minute}, s, fakeidp.EntityID, clock.Now)
-	h = New(r, s, base, base.Host)
-	return &client{t: t, base: srv.URL, idp: idp, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	c := &client{t: t}
+	h = New(r, s, base, base.Host, func(rep *suite.Report) ([]string, error) {
+		c.saved = append(c.saved, rep)
+		return []string{"/dir/report.html", "/dir/report.json"}, c.saveErr
+	})
+	*c = client{t: t, base: srv.URL, idp: idp, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return c
 }
 
 func (c *client) do(method, target, contentType, body string, header ...string) (int, string, http.Header) {
@@ -140,9 +156,14 @@ func TestAutomation(t *testing.T) {
 					NotBefore time.Time `json:"not_before"`
 				}
 				c.json(http.MethodGet, "/api/exchanges/"+x.ID, nil, &st)
-				if d := st.NotBefore.Sub(idp.Clock.Now()); d > 0 {
-					if code, _, _ := c.do(http.MethodGet, x.StartURL, "", ""); code != http.StatusTooEarly {
-						t.Errorf("%s: too early gives %d", s.ID, code)
+				d := st.NotBefore.Sub(idp.Clock.Now())
+				if d.Seconds() != x.Wait {
+					t.Errorf("%s: wait_seconds %v, but %v left", s.ID, x.Wait, d)
+				}
+				if d > 0 {
+					code, _, h := c.do(http.MethodGet, x.StartURL, "", "")
+					if code != http.StatusTooEarly || h.Get("Retry-After") != strconv.Itoa(int(d.Seconds())) {
+						t.Errorf("%s: too early gives %d, Retry-After %q", s.ID, code, h.Get("Retry-After"))
 					}
 					idp.Clock.Advance(d)
 				}
@@ -183,11 +204,14 @@ func TestPages(t *testing.T) {
 	if !strings.Contains(body, "Q-1") || strings.Contains(body, "Q-2") {
 		t.Error("with a response, only Q-1 is asked")
 	}
-	form := url.Values{"scenario": {"S-03"}, "asked": {"password", "second-factor"}, "completed": {"password", "second-factor"}}
+	form := url.Values{"scenario": {"S-03"}, "asked": {"password", "second-factor"}, "completed": {"password", "second-factor"}, "choice": {"on"}}
 	if code, body, _ := c.post("/exchanges/"+id+"/answers", form, "Origin", c.base); code != http.StatusSeeOther {
 		t.Fatalf("answers: %d %s", code, body)
 	}
 	_, body, _ = c.do(http.MethodGet, "/scenarios/S-03", "", "")
+	if !strings.Contains(body, `name="choice" checked`) || !strings.Contains(body, "choose among") {
+		t.Error("the choice is not recorded")
+	}
 	if !strings.Contains(body, "R-4.2.2.1-a</td><td><span class=\"o met\">met") {
 		t.Error(body)
 	}
@@ -231,6 +255,108 @@ func TestUntrustedContentIsEscaped(t *testing.T) {
 		if p == "/report" && !strings.Contains(body, "alert(1)") {
 			t.Error("the evidence is missing")
 		}
+	}
+}
+
+// An IdP that knows the SP only by its metadata checks a signed request and encrypts the assertion.
+func TestSignedRequestAndEncryptedAssertion(t *testing.T) {
+	c := setupWith(t, true)
+	_, body, _ := c.do(http.MethodGet, "/saml/metadata", "", "")
+	var md saml.EntityDescriptor
+	if err := xml.Unmarshal([]byte(body), &md); err != nil {
+		t.Fatal(err)
+	}
+	d := md.SPSSODescriptors[0]
+	if d.AuthnRequestsSigned == nil || !*d.AuthnRequestsSigned {
+		t.Error("the metadata does not say that requests are signed")
+	}
+	certs := map[string]*x509.Certificate{}
+	for _, k := range d.KeyDescriptors {
+		der, err := base64.StdEncoding.DecodeString(k.KeyInfo.X509Data.X509Certificates[0].Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if certs[k.Use], err = x509.ParseCertificate(der); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.idp.Encrypt = certs["encryption"]
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/S-03/attempts", nil, &a)
+	x := a.Exchanges[0]
+	_, _, h := c.do(http.MethodGet, x.StartURL, "", "")
+	_, query, _ := strings.Cut(h.Get("Location"), "?")
+	signed, sig, _ := strings.Cut(query, "&Signature=")
+	sig, err := url.QueryUnescape(sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := base64.StdEncoding.DecodeString(sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(signed, "RelayState=") || !strings.Contains(signed, "SigAlg=") {
+		t.Errorf("signed part %q", signed)
+	}
+	if err := certs["signing"].CheckSignature(x509.SHA256WithRSA, []byte(signed), raw); err != nil {
+		t.Errorf("signature of the request: %v", err)
+	}
+	_, msg, relay := c.idp.SignIn(h.Get("Location"), x.Complete, 0)
+	if plain, _ := base64.StdEncoding.DecodeString(msg); !strings.Contains(string(plain), "EncryptedAssertion") || strings.Contains(string(plain), suite.GeneralID) {
+		t.Error("the assertion is not encrypted")
+	}
+	if code, body, _ := c.post("/saml/acs", url.Values{"SAMLResponse": {msg}, "RelayState": {relay}}); code != http.StatusOK {
+		t.Fatalf("%d %s", code, body)
+	}
+	c.json(http.MethodPost, "/api/exchanges/"+x.ID+"/answers", suite.Answers{Asked: x.Complete, Completed: x.Complete}, nil)
+	var one struct {
+		Result suite.ScenarioReport `json:"result"`
+	}
+	c.json(http.MethodGet, "/api/scenarios/S-03", nil, &one)
+	if len(one.Result.Verdicts) == 0 || len(one.Result.NotJudged) > 0 {
+		t.Errorf("%+v", one.Result)
+	}
+	for _, v := range one.Result.Verdicts {
+		if v.Outcome != suite.Met {
+			t.Errorf("%+v", v)
+		}
+	}
+}
+
+func TestReportOnDemand(t *testing.T) {
+	c := setup(t)
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/S-04/attempts", nil, &a)
+	c.idp.Decide = func(l *fakeidp.Login) { l.Assert(suite.GeneralID) }
+	c.signIn(c.idp, a.Exchanges[0])
+	c.json(http.MethodPost, "/api/exchanges/"+a.Exchanges[0].ID+"/answers", suite.Answers{Asked: []suite.Factor{suite.Password}, Completed: []suite.Factor{suite.Password}}, nil)
+	var out struct {
+		Files     []string              `json:"files"`
+		HasNotMet bool                  `json:"has_not_met"`
+		Summary   map[suite.Outcome]int `json:"summary"`
+	}
+	if code := c.json(http.MethodPost, "/api/report", nil, &out); code != http.StatusOK || !out.HasNotMet || len(out.Files) != 2 || out.Summary[suite.NotMet] == 0 {
+		t.Errorf("%d %+v", code, out)
+	}
+	if len(c.saved) != 1 || !c.saved[0].HasNotMet {
+		t.Errorf("saved %d reports", len(c.saved))
+	}
+	if code := c.json(http.MethodPost, "/api/reset", nil, nil); code != http.StatusNoContent {
+		t.Errorf("reset: %d", code)
+	}
+	c.json(http.MethodPost, "/api/report", nil, &out)
+	if out.HasNotMet {
+		t.Error("the breach outlives the reset")
+	}
+	c.saveErr = errors.New("disk full")
+	if code := c.json(http.MethodPost, "/api/report", nil, nil); code != http.StatusInternalServerError {
+		t.Errorf("a report that cannot be written: %d", code)
+	}
+	if code := c.json(http.MethodGet, "/api/scenarios/S-99", nil, nil); code != http.StatusNotFound {
+		t.Errorf("unknown scenario: %d", code)
+	}
+	if code, _, _ := c.post("/api/reset", nil, "Origin", "https://evil.example.org", "Sec-Fetch-Site", "cross-site"); code != http.StatusForbidden {
+		t.Errorf("reset from another site: %d", code)
 	}
 }
 

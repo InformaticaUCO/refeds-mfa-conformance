@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,10 +22,11 @@ import (
 
 // SP speaks SAML to one IdP.
 type SP struct {
-	base  saml.ServiceProvider
-	key   *rsa.PrivateKey
-	certs []*x509.Certificate
-	sign  bool
+	options Options
+	base    saml.ServiceProvider
+	key     *rsa.PrivateKey
+	certs   []*x509.Certificate
+	sign    bool
 }
 
 // Options of the SP.
@@ -38,9 +40,8 @@ type Options struct {
 	SignRequests bool // also when the metadata of the IdP does not ask for it
 }
 
-// New checks that the metadata of the IdP is enough to work with.
-func New(o Options) (*SP, error) {
-	s := &SP{key: o.Key, sign: o.SignRequests, base: saml.ServiceProvider{
+func (o Options) provider() saml.ServiceProvider {
+	return saml.ServiceProvider{
 		EntityID: o.EntityID, AcsURL: o.ACS, MetadataURL: o.Metadata, Key: o.Key, Certificate: o.Certificate,
 		IDPMetadata:                      o.IdP,
 		AssertionConsumerServiceBindings: []string{saml.HTTPPostBinding},
@@ -48,9 +49,30 @@ func New(o Options) (*SP, error) {
 		MetadataOmitValidUntil: true,
 		// In metadata, a certificate is only a container for a key.
 		IgnoreCertificateExpiry: true,
-	}}
+	}
+}
+
+func (o Options) signs() bool {
+	return o.SignRequests || o.IdP != nil && slices.ContainsFunc(o.IdP.IDPSSODescriptors, func(d saml.IDPSSODescriptor) bool {
+		return d.WantAuthnRequestsSigned != nil && *d.WantAuthnRequestsSigned
+	})
+}
+
+// MetadataXML is the metadata of the SP, to register it at the IdP. It does not need the metadata of the IdP.
+func (o Options) MetadataXML() ([]byte, error) {
+	p := o.provider()
+	p.SignatureMethod = dsig.RSASHA256SignatureMethod // publishes the key for signing too, in case it is turned on later
+	md := p.Metadata()
+	signs := o.signs()
+	md.SPSSODescriptors[0].AuthnRequestsSigned = &signs
+	b, err := xml.MarshalIndent(md, "", "  ")
+	return append([]byte(xml.Header), b...), err
+}
+
+// New checks that the metadata of the IdP is enough to work with.
+func New(o Options) (*SP, error) {
+	s := &SP{options: o, key: o.Key, sign: o.signs(), base: o.provider()}
 	for _, d := range o.IdP.IDPSSODescriptors {
-		s.sign = s.sign || d.WantAuthnRequestsSigned != nil && *d.WantAuthnRequestsSigned
 		for _, k := range d.KeyDescriptors {
 			if k.Use != "signing" && k.Use != "" {
 				continue
@@ -98,10 +120,7 @@ func (s *SP) ErrorURL() string {
 }
 
 // Metadata of the SP, to register it at the IdP.
-func (s *SP) Metadata() ([]byte, error) {
-	b, err := xml.MarshalIndent(s.base.Metadata(), "", "  ")
-	return append([]byte(xml.Header), b...), err
-}
+func (s *SP) Metadata() ([]byte, error) { return s.options.MetadataXML() }
 
 // Request ready to send: by redirect if Redirect is not empty, otherwise with the form.
 type Request struct {

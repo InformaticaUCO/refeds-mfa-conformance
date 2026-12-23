@@ -2,7 +2,7 @@
 <h1>REFEDS MFA Profile v2.0: report</h1>
 <p class="box">{{.Disclaimer}}</p>
 <p>IdP: <code>{{.IdP}}</code>. Generated: {{time .Generated}}. Clock tolerance: {{.Tolerance}}.</p>
-<p>Declared: D-1 General MFA {{.Declarations.General}}, D-2 Phishing-Resistant MFA {{.Declarations.PHR}}, D-3 remembers devices {{.Declarations.RememberDevice}}, D-4 user G {{.Declarations.UserG}}, D-5 user P {{.Declarations.UserP}}, D-6 user P with General MFA {{.Declarations.UserPGeneral}}.</p>
+<p>Declared: D-1 General MFA {{.Declarations.General}}, D-2 Phishing-Resistant MFA {{.Declarations.PHR}}, D-3 skips the second factor on a remembered device {{.Declarations.RememberDevice}}, D-4 user G {{.Declarations.UserG}}, D-5 user P {{.Declarations.UserP}}, D-6 user P with General MFA {{.Declarations.UserPGeneral}}.</p>
 {{template "summary" .}}
 <h2>Requirements</h2>
 <table>
@@ -20,7 +20,7 @@
 {{end}}{{range .Notes}}<p>{{.}}</p>
 {{end}}
 {{range .Exchanges}}{{if not .Sent.IsZero}}<details><summary>Request <code>{{.Request}}</code>{{if .ForceAuthn}} with <code>ForceAuthn</code>{{end}}, sent {{time .Sent}}, answered {{time .Received}}</summary>
-{{with .Answers}}<p>Asked for: {{join .Asked}}. Completed: {{join .Completed}}.</p>{{end}}
+{{with .Answers}}<p>Asked for: {{join .Asked}}. Completed: {{join .Completed}}.{{if .Choice}} The user could choose.{{end}}</p>{{end}}
 {{with .Response}}<p>Status <code>{{.Status}}</code> <code>{{.SecondStatus}}</code>. {{if .Signed}}The Response is signed, so its status is too.{{else}}The Response is not signed: nothing proves its status.{{end}} IssueInstant {{time .IssueInstant}}.</p>
 {{if .Statements}}<table><tr><th>Assertion</th><th>Class</th><th>AuthnInstant</th></tr>
 {{range .Statements}}<tr><td>{{.Assertion}}</td><td>{{range .ClassRefs}}<code>{{.}}</code> {{end}}</td><td>{{.AuthnInstant}}</td></tr>

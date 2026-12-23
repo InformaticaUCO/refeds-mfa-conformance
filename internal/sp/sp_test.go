@@ -105,6 +105,13 @@ func TestSignedRequests(t *testing.T) {
 	if err != nil || req.Redirect != "" || !strings.Contains(req.XML, "SignatureValue") || strings.Contains(req.XML, "NameIDPolicy") {
 		t.Errorf("POST: %v %s", err, req.XML)
 	}
+	doc := etree.NewDocument()
+	if err := doc.ReadFromString(req.XML); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&SP{certs: []*x509.Certificate{s.base.Certificate}}).verify(doc.Root()); err != nil {
+		t.Errorf("signature of the posted request: %v", err)
+	}
 	if f := string(req.Form("n0nce")); !strings.Contains(f, `nonce="n0nce"`) || !strings.Contains(f, fakeidp.SSO) {
 		t.Errorf("form %s", f)
 	}
@@ -121,6 +128,29 @@ func TestMetadataOfTheSP(t *testing.T) {
 	}
 	if s.ErrorURL() != "https://idp.example.org/error" {
 		t.Error(s.ErrorURL())
+	}
+}
+
+func TestMetadataSaysIfRequestsAreSigned(t *testing.T) {
+	yes := true
+	for name, tt := range map[string]struct {
+		change func(*Options)
+		signed string
+	}{
+		"no":           {func(*Options) {}, "false"},
+		"configured":   {func(o *Options) { o.SignRequests = true }, "true"},
+		"the IdP asks": {func(o *Options) { o.IdP.IDPSSODescriptors[0].WantAuthnRequestsSigned = &yes }, "true"},
+		"no IdP yet":   {func(o *Options) { o.IdP = nil }, "false"},
+	} {
+		_, idp := setup(t, nil)
+		md, _ := samlsp.ParseMetadata(idp.Metadata())
+		key, cert := fakeidp.Pair("sp")
+		o := Options{EntityID: entity, Key: key, Certificate: cert, IdP: md}
+		tt.change(&o)
+		b, err := o.MetadataXML()
+		if m := string(b); err != nil || !strings.Contains(m, `AuthnRequestsSigned="`+tt.signed+`"`) || !strings.Contains(m, `use="signing"`) || !strings.Contains(m, `use="encryption"`) {
+			t.Errorf("%s: %v %s", name, err, m)
+		}
 	}
 }
 

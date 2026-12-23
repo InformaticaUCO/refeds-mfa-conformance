@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -125,5 +126,29 @@ func TestServeRefusesAnExposedAddress(t *testing.T) {
 	}
 	if _, err := serve(t.Context(), p, true); err == nil || !strings.Contains(err.Error(), "idp_metadata") {
 		t.Errorf("allowed, so it goes on to the metadata: %v", err)
+	}
+}
+
+// The SP can be registered before the first run, which then uses the same key.
+func TestPrintMetadata(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(p, []byte(`{"base_url":"http://localhost:8642"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var first, second bytes.Buffer
+	for _, b := range []*bytes.Buffer{&first, &second} {
+		if code, err := printMetadata(t.Context(), p, b); code != exitOK || err != nil {
+			t.Fatalf("%d %v", code, err)
+		}
+	}
+	if first.String() != second.String() || !strings.Contains(first.String(), "http://localhost:8642/saml/acs") || !strings.HasPrefix(first.String(), "<?xml") {
+		t.Errorf("%s\n%s", first.String(), second.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sp-key.pem")); err != nil {
+		t.Error(err)
+	}
+	if code, err := printMetadata(t.Context(), "missing.json", &first); code != exitError || err == nil {
+		t.Errorf("%d %v", code, err)
 	}
 }

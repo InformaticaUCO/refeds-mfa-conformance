@@ -28,11 +28,13 @@
 {{range factors}}<tr><td>{{.}}</td>
 <td><input type="checkbox" name="asked" value="{{.}}" aria-label="{{.}} asked for"{{if $x.X.Answers}}{{if has $x.X.Answers.Asked .}} checked{{end}}{{end}}></td>
 <td><input type="checkbox" name="completed" value="{{.}}" aria-label="{{.}} completed"{{if $x.X.Answers}}{{if has $x.X.Answers.Completed .}} checked{{end}}{{end}}></td></tr>
-{{end}}</table></fieldset>
+{{end}}</table>
+<label><input type="checkbox" name="choice"{{if .X.Answers}}{{if .X.Answers.Choice}} checked{{end}}{{end}}> It offered these as alternatives: “asked for” is all it offered, and “completed” the one used</label>
+<p><small>A factor enrolled and used here counts. A passkey is phishing-resistant, also after a password.</small></p></fieldset>
 {{if not .X.Response}}<fieldset><legend>Q-2. No response has arrived. Is the user still trying?</legend>
 <label><input type="radio" name="q2" value="trying" required> Yes</label><br>
 <label><input type="radio" name="q2" value="way"> No, but there was a way forward or back</label><br>
-<label><input type="radio" name="q2" value="stranded"> No, and there was no way forward or back</label>
+<label><input type="radio" name="q2" value="stranded"> No, and there was no way forward or back, for example an error page without a link back to the service</label>
 </fieldset>{{end}}
 <button>{{if .X.Answers}}Change the answers{{else}}Save the answers{{end}}</button>
 </form>{{end}}

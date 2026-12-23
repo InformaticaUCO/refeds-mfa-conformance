@@ -4,7 +4,7 @@ A conformance test suite for SAML identity providers that implement the
 [REFEDS MFA Profile v2.0](https://refeds.org/profile/mfa).
 
 > **Status: early work.** All the scenarios are implemented and tested against a fake IdP.
-> They have not been run against a real one yet.
+> Most have also run against one real IdP. Signed requests and encrypted assertions have not.
 
 ## Why
 
@@ -48,8 +48,13 @@ cp config.example.json config.json   # and edit it
 ./refeds-mfa-conformance -config config.json
 ```
 
-1. Register the SP at the IdP with `<base_url>/saml/metadata`. The first run makes its key and
-   certificate, `sp-key.pem` and `sp-cert.pem`.
+1. Register the SP at the IdP. This prints its metadata, and makes its key and certificate if there
+   are none. A run serves the same at `<base_url>/saml/metadata`.
+
+   ```sh
+   ./refeds-mfa-conformance -config config.json -metadata > sp-metadata.xml
+   ```
+
 2. Open `base_url` in one browser and use another, or a private window, as the browser of the
    user. Each scenario says what to do there and gives the address to open.
 3. After each exchange, answer what the IdP asked for. The suite cannot see it, and without
@@ -60,14 +65,22 @@ cp config.example.json config.json   # and edit it
 
 The run is kept only in memory: stopping the suite ends it.
 
+What the SP supports:
+
+- Requests by HTTP-Redirect or HTTP-POST, and responses by HTTP-POST. Not HTTP-Artifact.
+- Signed requests (RSA-SHA256), if `sign_requests` is set or the metadata of the IdP asks for them.
+- Encrypted assertions, with the RSA key of the SP.
+
+The metadata always publishes the key for both uses, signing and encryption.
+
 ### Configuration
 
 | Field | Meaning | Default |
 |---|---|---|
 | `base_url` | Address of the suite as the browser of the user sees it, without a path | Required |
-| `idp_metadata` | File or `https` URL. Its signature is not checked | Required |
+| `idp_metadata` | File or `https` URL. Its signature is not checked | Required, except for `-metadata` |
 | `idp_entity_id` | Which IdP, if the metadata has several | |
-| `listen` | Address and port to listen on | `127.0.0.1:8080` |
+| `listen` | Address and port to listen on | `127.0.0.1:8642` |
 | `entity_id` | Entity ID of the SP | `<base_url>/saml/metadata` |
 | `key_file`, `certificate_file` | RSA key and certificate of the SP, in PEM. Made if neither exists | `sp-key.pem`, `sp-cert.pem` |
 | `sign_requests` | Sign the requests even if the metadata of the IdP does not ask for it | `false` |
@@ -75,14 +88,17 @@ The run is kept only in memory: stopping the suite ends it.
 | `clock_tolerance` | Difference allowed between the clocks. Some scenarios wait twice this time plus 10 s | `60s` |
 | `report_dir` | Where to write the report | `report` |
 
+The entity ID and the address that receives the responses, `<base_url>/saml/acs`, come from
+`base_url`, port included. If you change it, register the SP again.
+
 The declarations decide which scenarios are available and which requirements are not applicable:
 
 | | The operator declares that |
 |---|---|
 | `D-1` | the IdP offers General MFA |
 | `D-2` | the IdP offers Phishing-Resistant MFA |
-| `D-3` | the IdP can remember a device and skip the second factor on it |
-| `D-4` | user G can complete General MFA without a phishing-resistant factor |
+| `D-3` | the IdP skips the second factor on a remembered device when General MFA is requested. Not if it remembers devices but asks anyway |
+| `D-4` | user G can complete General MFA without a phishing-resistant factor, enrolling the second factor if needed |
 | `D-5` | user P has a phishing-resistant authenticator and can complete Phishing-Resistant MFA |
 | `D-6` | user P can also complete General MFA without that authenticator |
 
@@ -123,15 +139,20 @@ of its IdP with its own browser automation.
 | Request | Use |
 |---|---|
 | `GET /api/scenarios` | List the scenarios, with the declarations each one lacks |
+| `GET /api/scenarios/{id}` | One scenario and its result so far |
 | `POST /api/scenarios/{id}/attempts` | Start a scenario. Returns its exchanges |
 | `GET /api/exchanges/{id}` | State: `not started`, `waiting`, `received`, `refused` (still waiting for a valid response) or `abandoned` |
 | `POST /api/exchanges/{id}/answers` | Answer the questions |
 | `POST /api/exchanges/{id}/restart` | Forget the request of an exchange that is still waiting |
-| `GET /api/report` | The report so far |
+| `GET /api/report` | The report so far, with `has_not_met` and `summary` |
+| `POST /api/report` | Write the report files now. Returns their paths, `has_not_met` and `summary` |
+| `POST /api/reset` | Forget all the attempts. It does not write the report first |
 
 For each exchange, in order:
 
-1. If it has `not_before`, wait until then.
+1. Wait until `wait_seconds` after the previous response, if the exchange has it. Once that response
+   arrives, `GET /api/exchanges/{id}` also gives the exact time in `not_before`. Before it,
+   `start_url` answers 425 with `Retry-After`.
 2. Open `start_url` in the automated browser. Use a new browser profile for each scenario and
    the same one for all its exchanges. S-18 and S-19 need a profile in which the device was
    remembered before.
@@ -144,19 +165,28 @@ For each exchange, in order:
    ```
 
    The factors are `password`, `second-factor` and `phishing-resistant`; `"asked": []` means that
-   the IdP asked for nothing. If no response arrived, add `"still_trying": false` and
-   `"way_out"`, which says if the user had any way forward or back.
+   the IdP asked for nothing. They say what the user did, whatever the IdP asserts:
 
-Stop the suite with SIGTERM to get the report files and the exit code.
+   - A factor enrolled and used during the login counts as that factor.
+   - A passkey is `phishing-resistant`, also after a password.
+   - If the IdP let the user choose, put all it offered in `asked` and the one used in `completed`,
+     and add `"choice": true`. It is recorded and changes no result.
+
+   If no response arrived, add `"still_trying": false` and `"way_out"`, which says if the page of the
+   IdP offered any way forward or back. An exception or a dead-end page without a link back to the
+   service is `"way_out": false`.
+
+The API gives the result at any time, so there is no need for the exit code. Stopping the suite with
+SIGTERM also writes the report.
 
 ## Docker
 
 ```sh
 docker build -t refeds-mfa-conformance .
-docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8080:8080 -v "$PWD/data:/data" refeds-mfa-conformance
+docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8642:8642 -v "$PWD/data:/data" refeds-mfa-conformance
 ```
 
-`data/` holds `config.json`, with `listen` set to `0.0.0.0:8080`. The image runs with
+`data/` holds `config.json`, with `listen` set to `0.0.0.0:8642`. The image runs with
 `-allow-remote`, so publish the port only on `127.0.0.1`.
 
 ## Development

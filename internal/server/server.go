@@ -9,11 +9,14 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/run"
@@ -44,15 +47,21 @@ var pages = template.Must(template.New("").Funcs(template.FuncMap{
 	"has":     func(fs []suite.Factor, f suite.Factor) bool { return slices.Contains(fs, f) },
 }).ParseFS(files, "templates/*.html"))
 
+// Save writes the report files and returns their paths.
+type Save func(*suite.Report) ([]string, error)
+
 type server struct {
 	run  *run.Run
 	sp   *sp.SP
 	base *url.URL
+
+	saving sync.Mutex
+	save   Save
 }
 
 // New returns the handler of the suite.
-func New(r *run.Run, s *sp.SP, base *url.URL, listen string) http.Handler {
-	h := &server{run: r, sp: s, base: base}
+func New(r *run.Run, s *sp.SP, base *url.URL, listen string, save Save) http.Handler {
+	h := &server{run: r, sp: s, base: base, save: save}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /saml/metadata", h.metadata)
 	mux.HandleFunc("GET /start/{id}", h.start)
@@ -69,7 +78,10 @@ func New(r *run.Run, s *sp.SP, base *url.URL, listen string) http.Handler {
 	mux.HandleFunc("GET /api/exchanges/{id}", h.apiExchange)
 	mux.HandleFunc("POST /api/exchanges/{id}/answers", h.apiAnswers)
 	mux.HandleFunc("POST /api/exchanges/{id}/restart", h.apiRestart)
+	mux.HandleFunc("GET /api/scenarios/{id}", h.apiScenario)
 	mux.HandleFunc("GET /api/report", h.apiReport)
+	mux.HandleFunc("POST /api/report", h.apiSave)
+	mux.HandleFunc("POST /api/reset", h.apiReset)
 
 	outer := http.NewServeMux()
 	outer.HandleFunc("POST /saml/acs", h.acs) // comes from the IdP, so from another origin
@@ -163,6 +175,9 @@ func status(err error) int {
 }
 
 func (h *server) fail(w http.ResponseWriter, err error) {
+	if wait, ok := errors.AsType[*run.WaitError](err); ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Left.Seconds()))))
+	}
 	h.message(w, status(err), "Not possible", err.Error(), "")
 }
 
@@ -204,7 +219,8 @@ type exchangeView struct {
 	ForceAuthn bool           `json:"force_authn"`
 	Complete   []suite.Factor `json:"complete"`                // what to complete if the IdP asks for it
 	Pause      float64        `json:"pause_seconds,omitempty"` // between the two factors
-	NotBefore  *time.Time     `json:"not_before,omitempty"`
+	Wait       float64        `json:"wait_seconds,omitempty"`  // since the previous response
+	NotBefore  *time.Time     `json:"not_before,omitempty"`    // known once there is a previous response
 
 	X *suite.Exchange `json:"-"`
 }
@@ -215,7 +231,8 @@ func (h *server) view(sc *suite.Scenario, i int, id string) (exchangeView, error
 		return exchangeView{}, err
 	}
 	step := sc.Steps[i]
-	v := exchangeView{ID: id, StartURL: h.startURL(id), State: state(x), Request: x.Request, ForceAuthn: x.ForceAuthn, Complete: step.Do, X: x}
+	v := exchangeView{ID: id, StartURL: h.startURL(id), State: state(x), Request: x.Request, ForceAuthn: x.ForceAuthn, Complete: step.Do, X: x,
+		Wait: step.MinWait(h.run.Settings()).Seconds()}
 	if step.Pause {
 		v.Pause = h.run.Settings().Wait().Seconds()
 	}
@@ -295,7 +312,7 @@ func (h *server) answerForm(w http.ResponseWriter, r *http.Request) {
 		h.message(w, http.StatusBadRequest, "Not possible", err.Error(), "")
 		return
 	}
-	a := suite.Answers{Asked: []suite.Factor{}}
+	a := suite.Answers{Asked: []suite.Factor{}, Choice: r.PostForm.Get("choice") != ""}
 	for _, f := range r.PostForm["asked"] {
 		a.Asked = append(a.Asked, suite.Factor(f))
 	}
@@ -410,6 +427,35 @@ func (h *server) apiRestart(w http.ResponseWriter, r *http.Request) {
 		apiFail(w, err)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *server) apiScenario(w http.ResponseWriter, r *http.Request) {
+	s := suite.Find(r.PathValue("id"))
+	if s == nil {
+		apiFail(w, fmt.Errorf("scenario: %w", run.ErrNotFound))
+		return
+	}
+	_, v := h.describe(s)
+	rep := h.run.Report()
+	i := slices.IndexFunc(rep.Scenarios, func(x suite.ScenarioReport) bool { return x.ID == s.ID })
+	writeJSON(w, http.StatusOK, map[string]any{"scenario": v, "result": rep.Scenarios[i]})
+}
+
+func (h *server) apiSave(w http.ResponseWriter, _ *http.Request) {
+	h.saving.Lock()
+	defer h.saving.Unlock()
+	rep := h.run.Report()
+	paths, err := h.save(rep)
+	if err != nil {
+		apiFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": paths, "has_not_met": rep.HasNotMet, "summary": rep.Summary})
+}
+
+func (h *server) apiReset(w http.ResponseWriter, _ *http.Request) {
+	h.run.Reset()
 	w.WriteHeader(http.StatusNoContent)
 }
 

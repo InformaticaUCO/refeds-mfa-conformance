@@ -48,14 +48,18 @@ type Config struct {
 	Allowance time.Duration `json:"-"`
 }
 
-// Load reads and checks the file.
+// Load reads and checks the file, and makes its paths absolute.
 func Load(path string) (*Config, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
 	f, err := os.Open(path) //nolint:gosec // the operator names the file
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	c := &Config{Listen: "127.0.0.1:8080", KeyFile: "sp-key.pem", CertFile: "sp-cert.pem", Tolerance: "60s", ReportDir: "report"}
+	c := &Config{Listen: "127.0.0.1:8642", KeyFile: "sp-key.pem", CertFile: "sp-cert.pem", Tolerance: "60s", ReportDir: "report"}
 	d := json.NewDecoder(f)
 	d.DisallowUnknownFields()
 	if err := d.Decode(c); err != nil {
@@ -68,9 +72,6 @@ func Load(path string) (*Config, error) {
 	if c.EntityID == "" {
 		c.EntityID = c.Base.JoinPath("saml", "metadata").String()
 	}
-	if c.IdPMetadata == "" {
-		return nil, errors.New("idp_metadata: missing")
-	}
 	if c.Allowance, err = time.ParseDuration(c.Tolerance); err != nil || c.Allowance < 0 {
 		return nil, fmt.Errorf("clock_tolerance: %q is not a duration such as \"60s\"", c.Tolerance)
 	}
@@ -78,7 +79,7 @@ func Load(path string) (*Config, error) {
 	for _, p := range []*string{&c.KeyFile, &c.CertFile, &c.ReportDir} {
 		*p = within(dir, *p)
 	}
-	if !isURL(c.IdPMetadata) {
+	if c.IdPMetadata != "" && !isURL(c.IdPMetadata) {
 		c.IdPMetadata = within(dir, c.IdPMetadata)
 	}
 	return c, nil
@@ -102,6 +103,9 @@ func (c *Config) Exposed() bool {
 
 // Metadata reads the metadata of the IdP from its file or URL.
 func (c *Config) Metadata(ctx context.Context) (*saml.EntityDescriptor, error) {
+	if c.IdPMetadata == "" {
+		return nil, errors.New("idp_metadata: missing")
+	}
 	b, err := c.readMetadata(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("idp_metadata: %w", err)

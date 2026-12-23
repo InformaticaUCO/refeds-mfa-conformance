@@ -54,11 +54,34 @@ func TestLoadRefuses(t *testing.T) {
 	for want, s := range map[string]string{
 		"unknown field":   `{"base_url":"http://a","idp_metadata":"x","D-1":true}`,
 		"base_url":        `{"base_url":"http://a/path","idp_metadata":"x"}`,
-		"idp_metadata":    `{"base_url":"http://a"}`,
 		"clock_tolerance": `{"base_url":"http://a","idp_metadata":"x","clock_tolerance":"60"}`,
 	} {
 		if _, err := Load(write(t, "c.json", s)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", want, err)
+		}
+	}
+}
+
+// The SP can be registered before there is any metadata of the IdP.
+func TestNoMetadataYet(t *testing.T) {
+	c, err := Load(write(t, "c.json", `{"base_url":"http://a"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Metadata(t.Context()); err == nil || !strings.Contains(err.Error(), "idp_metadata: missing") {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestPathsAreAbsolute(t *testing.T) {
+	t.Chdir(filepath.Dir(write(t, "c.json", `{"base_url":"http://a","idp_metadata":"idp.xml"}`)))
+	c, err := Load("c.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{c.KeyFile, c.CertFile, c.ReportDir, c.IdPMetadata} {
+		if !filepath.IsAbs(p) {
+			t.Error(p)
 		}
 	}
 }
