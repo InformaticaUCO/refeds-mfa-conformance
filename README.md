@@ -72,6 +72,9 @@ Every change is saved at once in `runs/`, next to the configuration file, with o
 Stop the suite whenever you want and continue later, even in the middle of a login: if the response
 arrives before you continue its report, continue it and reload that page.
 
+- Only one suite at a time can use a directory: a second one refuses to start, with exit code 2. The lock of
+  the first ends with it, even if it is killed. To run two, put each configuration in its own directory.
+  On Windows, and on file systems without locks, there is only a warning at the start: do not start two.
 - A new report deletes no other. To delete one, delete its file while it is not open.
 - If a change cannot be saved, it is not made, and no request is sent to the IdP.
 - Each report keeps its own configuration: the IdP with its metadata, the declarations, the clock
@@ -154,11 +157,22 @@ The declarations decide which scenarios are available and which requirements are
 
 ## Read the report
 
-`report.html` is a single file that opens without a network. It starts with the overall state and
-what is not met. Click a counter to filter by outcome, or search by ID, text, reason or XML; the
-filters are kept in the address. Each result links to its scenario, with the messages as they were
-received. Without JavaScript, everything can be read but not filtered. Printing includes everything,
-also what is filtered out.
+`report.html` is a single file that opens without a network. It has five tabs:
+
+| Tab | Content |
+|---|---|
+| Summary | The overall state, the problems found, the most serious first, and what is still to be judged and how |
+| Requirements | The result of each requirement, with the scenarios behind it |
+| Scenarios | What each one tests, what happened and the messages as they were received |
+| Manual checks | What an SP cannot see |
+| Settings | The declarations and the clock tolerance |
+
+A problem groups the results with the same cause, so one problem may affect several requirements.
+Open it to see what was tried, what the IdP answered, what the profile expects and, if the
+evidence points somewhere, where to look.
+
+The tab and the filters are kept in the address. Without JavaScript the tabs are sections of one
+page, without filters. Printing includes everything, also what is filtered out.
 
 | Outcome | Meaning |
 |---|---|

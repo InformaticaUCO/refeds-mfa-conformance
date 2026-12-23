@@ -149,7 +149,7 @@ func readConfiguration(w http.ResponseWriter, r *http.Request) (f configurationF
 
 // edit compares the form with what is in use, so that the metadata is only fetched if its address is new or the user asks for it.
 func (f configurationFields) edit(v configure.View) configure.Edit {
-	e := configure.Edit{EntityID: &f.EntityID, Declarations: &f.Declarations, Tolerance: &f.Tolerance, SignRequests: &f.SignRequests}
+	e := configure.Edit{Report: &f.Report, EntityID: &f.EntityID, Declarations: &f.Declarations, Tolerance: &f.Tolerance, SignRequests: &f.SignRequests}
 	if f.fileSent {
 		e.XML = &f.file
 	}
@@ -180,10 +180,7 @@ func (h *server) configurationForm(w http.ResponseWriter, r *http.Request) {
 	}
 	page.Form = f
 	if f.Report != v.Report {
-		page.Form.Report = v.Report
-		page.Form.Upload, page.Form.UploadName = h.kept(f)
-		page.Problem = "Another report was opened or closed since this page was loaded, so nothing was saved. Check that these values are for the IdP below and save again."
-		h.renderConfiguration(w, http.StatusConflict, page)
+		h.configurationConflict(w, f, v)
 		return
 	}
 	if !f.fileSent && f.Upload != "" && f.Address == v.Metadata {
@@ -209,6 +206,10 @@ func (h *server) configurationForm(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if errors.Is(err, run.ErrChanged) {
+		h.configurationConflict(w, f, h.config.View())
+		return
+	}
 	page.Form.Upload, page.Form.UploadName = "", ""
 	bad, invalid := errors.AsType[*configure.InvalidError](err)
 	if !invalid {
@@ -222,6 +223,14 @@ func (h *server) configurationForm(w http.ResponseWriter, r *http.Request) {
 		page.Form.Upload, page.Form.UploadName = h.kept(f)
 	}
 	h.renderConfiguration(w, http.StatusBadRequest, page)
+}
+
+// configurationConflict shows what was sent again, for the report that is open now.
+func (h *server) configurationConflict(w http.ResponseWriter, f configurationFields, v configure.View) {
+	f.Report = v.Report
+	f.Upload, f.UploadName = h.kept(f)
+	h.renderConfiguration(w, http.StatusConflict, configurationPage{View: v, Form: f,
+		Problem: "Another report was opened or closed since this page was loaded, so nothing was saved. Check that these values are for the IdP below and save again."})
 }
 
 // kept keeps the file of the form, if it has one, for the next time that it is sent.

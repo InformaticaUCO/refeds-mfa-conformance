@@ -18,6 +18,9 @@ import (
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
 )
 
+// ErrChanged means that the open report is not the one that the caller expects.
+var ErrChanged = fmt.Errorf("another report was opened or closed meanwhile; try again: %w", ErrState)
+
 // Setup is what a report is tested with. It is never changed, only replaced.
 type Setup struct {
 	Settings suite.Settings
@@ -81,8 +84,8 @@ func (rs *Reports) Last() Setup {
 func (rs *Reports) Configure(s Setup, open string) (closed string, err error) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	if now := rs.openID(); now != open {
-		return "", fmt.Errorf("another report was opened meanwhile; try again: %w", ErrState)
+	if rs.openID() != open {
+		return "", ErrChanged
 	}
 	var r *Run
 	switch old := rs.open; {

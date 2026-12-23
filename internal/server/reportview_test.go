@@ -20,6 +20,11 @@ func reportOf(outcomes ...suite.Outcome) *suite.Report {
 	for i, o := range outcomes {
 		r.Entries = append(r.Entries, suite.EntryReport{ID: "R-" + string(rune('a'+i)), Level: suite.Must, Outcome: o})
 		r.Summary[o]++
+		if isFailure(o) {
+			v := suite.Verdict{Entry: r.Entries[i].ID, Scenario: "S-03", Outcome: o, Reason: r.Entries[i].ID}
+			r.Entries[i].Verdicts = append(r.Entries[i].Verdicts, v)
+			r.Scenarios = append(r.Scenarios, suite.ScenarioReport{ID: "S-" + v.Entry, Verdicts: []suite.Verdict{v}})
+		}
 	}
 	r.HasNotMet = r.Summary[suite.NotMet] > 0
 	return r
@@ -36,14 +41,15 @@ func TestHeadline(t *testing.T) {
 	}{
 		{"all met", []suite.Outcome{suite.Met, suite.Met}, nil, suite.Met, "No breach found in what was judged", ""},
 		{"manual and not applicable count for nothing", []suite.Outcome{suite.Met, suite.Manual, suite.NotApplicable}, nil, suite.Met, "No breach found in what was judged", "1 manual check"},
-		{"one breach", []suite.Outcome{suite.Met, suite.NotMet}, nil, suite.NotMet, "1 requirement is not met", ""},
-		{"breaches come first", []suite.Outcome{suite.NotMet, suite.NotMet, suite.Departs, suite.NotJudged}, nil, suite.NotMet, "2 requirements are not met", "1 of 4 requirements is not judged"},
-		{"departure", []suite.Outcome{suite.Met, suite.Departs}, nil, suite.Departs, "1 recommendation is not followed", "No breach of a requirement"},
-		{"half done", []suite.Outcome{suite.Met, suite.NotJudged, suite.NotJudged, suite.Manual}, nil, suite.NotJudged, "Incomplete: 2 of 3 requirements are not judged", "No breach found in what was judged"},
-		{"not judged beats permissive", []suite.Outcome{suite.Permissive, suite.NotJudged}, nil, suite.NotJudged, "Incomplete: 1 of 2 requirements is not judged", "permissive reading of A-1"},
-		{"permissive", []suite.Outcome{suite.Met, suite.Permissive}, nil, suite.Permissive, "No breach found, under the permissive reading of A-1", ""},
+		{"one breach", []suite.Outcome{suite.Met, suite.NotMet}, nil, suite.NotMet, "1 breach of the profile found", "1 requirement is not met"},
+		{"breaches come first", []suite.Outcome{suite.NotMet, suite.NotMet, suite.Departs, suite.NotJudged}, nil, suite.NotMet, "2 breaches of the profile found", "1 of 4 requirements without a result"},
+		{"departures next to a breach", []suite.Outcome{suite.NotMet, suite.Departs}, nil, suite.NotMet, "1 breach of the profile found", "1 more problem departs from a recommendation"},
+		{"departure", []suite.Outcome{suite.Met, suite.Departs}, nil, suite.Departs, "1 departure from the recommendations of the profile", "No breach of a requirement"},
+		{"half done", []suite.Outcome{suite.Met, suite.NotJudged, suite.NotJudged, suite.Manual}, nil, suite.NotJudged, "Incomplete: 2 of 3 requirements without a result", "No breach found in what was judged"},
+		{"not judged beats permissive", []suite.Outcome{suite.Permissive, suite.NotJudged}, nil, suite.NotJudged, "Incomplete: 1 of 2 requirements without a result", ""},
+		{"permissive", []suite.Outcome{suite.Met, suite.Permissive}, nil, suite.Permissive, "No breach found, but one point is debatable", ""},
 		{"wrong declarations", []suite.Outcome{suite.Met}, []string{"S-18: D-3 did not hold"}, suite.Departs, "No breach found, but the declarations do not match the answers", ""},
-		{"empty", nil, nil, suite.NotJudged, "Nothing is judged", ""},
+		{"empty", nil, nil, suite.NotJudged, "Nothing is judged yet", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := reportOf(c.outcomes...)
@@ -87,17 +93,32 @@ func TestHeadlineCountsUnsigned(t *testing.T) {
 	}
 }
 
+func TestScenariosLeftAreNotGreen(t *testing.T) {
+	for name, s := range map[string]suite.ScenarioReport{
+		"not run":         {ID: "S-09", NotJudged: []string{"not run"}},
+		"refused":         {ID: "S-09", Attempts: 1, NotJudged: []string{"exchange 1: response refused: invalid signature"}},
+		"no longer fits":  {ID: "S-09", Stale: true, NotJudged: []string{"the last attempt does not fit the current declarations or clock tolerance: repeat the scenario"}},
+		"not declared":    {ID: "S-08", Stale: true, Missing: []string{"D-2"}, NotJudged: []string{"needs the declarations [D-2]"}},
+		"nothing to do":   {ID: "S-16", Attempts: 1, NotJudged: []string{"the IdP asked for something, so there was no reuse to judge"}},
+		"never available": {ID: "S-08", Missing: []string{"D-2"}, NotJudged: []string{"needs the declarations [D-2]"}},
+	} {
+		r := reportOf(suite.Met)
+		r.Scenarios = []suite.ScenarioReport{s}
+		green := newReportView(r).Headline.Tone == suite.Met
+		if want := name == "nothing to do" || name == "never available"; green != want {
+			t.Errorf("%s: green %v", name, green)
+		}
+	}
+}
+
 func TestGroups(t *testing.T) {
 	r := reportOf(suite.Met, suite.Manual, suite.NotJudged, suite.NotMet, suite.Met, suite.Departs, suite.NotApplicable, suite.Recorded, suite.Permissive, suite.NotMet)
 	v := newReportView(r)
-	var got []string
+	var got, order []string
 	for _, g := range v.Groups {
 		s := string(g.Outcome) + ":"
 		for _, e := range g.Entries {
 			s += " " + e.ID
-			if open := g.Outcome == suite.NotMet || g.Outcome == suite.Departs; e.Open != open {
-				t.Errorf("%s open: %v", e.ID, e.Open)
-			}
 		}
 		if g.Meaning == "" {
 			t.Errorf("%s is not explained", g.Outcome)
@@ -108,18 +129,17 @@ func TestGroups(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
+	for _, e := range v.Requirements {
+		order = append(order, e.ID)
+	}
+	if strings.Join(order, " ") != "R-d R-j R-f R-c R-i R-a R-e R-h R-g" {
+		t.Errorf("%q", order)
+	}
 	if len(v.Manual.Entries) != 1 || v.Manual.Entries[0].ID != "R-b" {
 		t.Errorf("manual: %+v", v.Manual)
 	}
 	if v.Groups[0].Entries[1].Index != 9 {
 		t.Error("the order of the profile is lost")
-	}
-	bar := 0
-	for _, g := range v.Bar() {
-		bar += len(g.Entries)
-	}
-	if bar != 8 {
-		t.Errorf("the bar has %d entries: manual and not applicable are no result", bar)
 	}
 	if n := len(v.Counts()); n != 8 {
 		t.Errorf("%d counters", n)
@@ -127,10 +147,10 @@ func TestGroups(t *testing.T) {
 }
 
 func TestVerdictsWorstFirst(t *testing.T) {
-	r := reportOf(suite.NotMet)
+	r := reportOf(suite.Met)
 	r.Entries[0].Verdicts = []suite.Verdict{{Scenario: "S-03", Outcome: suite.Met}, {Scenario: "S-05", Outcome: suite.NotJudged}, {Scenario: "S-09", Outcome: suite.NotMet}, {Scenario: "S-10", Outcome: suite.Met}}
 	var got []string
-	for _, v := range newReportView(r).Groups[0].Entries[0].Verdicts {
+	for _, v := range newReportView(r).Requirements[0].Told {
 		got = append(got, v.Scenario)
 	}
 	if !slices.Equal(got, []string{"S-09", "S-05", "S-03", "S-10"}) {
@@ -151,6 +171,42 @@ func TestScenarioOutcomes(t *testing.T) {
 	got := s.Outcomes
 	if !slices.Equal(got, []tally{{suite.NotMet, 1}, {suite.NotJudged, 1}, {suite.Met, 2}}) {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestScenarioInWords(t *testing.T) {
+	at := began(0).Add(5 * time.Second)
+	r := judged(suite.Declarations{General: true, UserG: true, RememberDevice: true},
+		played("S-02", turn{pw, pw, asserts(at, passwordClass)}),
+		played("S-03", turn{gen, gen, fails("")}),
+		played("S-04", turn{gen, pw, nil}),
+		played("S-10", turn{pw, pw, asserts(at, passwordClass)}, turn{second, nil, asserts(at, suite.GeneralID)}),
+		played("S-08", turn{res, res, asserts(at, suite.PHRID)}),
+		played("S-18", turn{pw, pw, asserts(at, passwordClass)}, turn{nil, nil, asserts(at, suite.GeneralID)}),
+		&suite.Attempt{Scenario: "S-14", Exchanges: []*suite.Exchange{{Request: suite.PHR}, {Request: suite.General}}})
+	want := map[string]string{
+		"S-01": "recorded: Recorded",
+		"S-02": "met: No breach found",
+		"S-03": "not met: 1 breach",
+		"S-04": "not met: 1 breach",
+		"S-05": "not applicable: Not available: it needs D-2, D-5",
+		"S-08": "not judged: Its attempt no longer counts: it needs D-2, D-5",
+		"S-09": "not judged: Not run",
+		"S-10": "not met: 1 breach, to be repeated",
+		"S-14": "not judged: Its attempt no longer counts: repeat it",
+		"S-18": "conforms under the permissive reading of A-1: Accepted, but debatable",
+	}
+	v := newReportView(r)
+	for _, s := range v.Scenarios {
+		if w, ok := want[s.ID]; ok && string(s.Tone)+": "+s.Result != w {
+			t.Errorf("%s is %s: %s", s.ID, s.Tone, s.Result)
+		}
+		if s.ID == "S-10" && (len(s.Rows) != 2 || len(s.Problems) != 1 || !slices.Equal(s.Problems[0].Entries, []string{"R-4.2.2.1-d"})) {
+			t.Errorf("%+v, %+v", s.Rows, s.Problems)
+		}
+	}
+	if !slices.Equal(v.Debatable, []string{"S-18"}) || !slices.Equal(v.Stale, []string{"S-08", "S-14"}) {
+		t.Errorf("debatable %q, stale %q", v.Debatable, v.Stale)
 	}
 }
 
@@ -297,27 +353,111 @@ func TestScriptsNeverBuildHTML(t *testing.T) {
 	}
 }
 
-// Without JS nothing is hidden for good: every control that needs it is hidden instead.
-func TestReportWithoutJS(t *testing.T) {
-	r := reportOf(suite.NotMet, suite.Met, suite.Manual)
-	r.Entries[0].Verdicts = []suite.Verdict{{Entry: "R-a", Scenario: "S-03", Outcome: suite.NotMet, Reason: "wrong answer"}}
-	r.Scenarios = []suite.ScenarioReport{{ID: "S-03", Attempts: 1, Exchanges: []*suite.Exchange{{Sent: time.Now(), RequestXML: "<a/>"}}}}
+func rendered(t *testing.T, r *suite.Report) string {
+	t.Helper()
 	var b strings.Builder
 	if err := WriteReport(&b, r); err != nil {
 		t.Fatal(err)
 	}
-	page := scriptTag.ReplaceAllString(b.String(), "")
-	for _, m := range regexp.MustCompile(`<button[^>]*>|<form[^>]*>`).FindAllString(page[:strings.Index(page, "<form")]+page[strings.Index(page, "</form>"):], -1) {
+	return scriptTag.ReplaceAllString(b.String(), "")
+}
+
+func badReport() *suite.Report {
+	at := began(0).Add(5 * time.Second)
+	claim := turn{gen, pw, asserts(at, suite.GeneralID)}
+	return judged(everything, played("S-08", turn{res, res, asserts(at, suite.PHRID)}), played("S-04", claim), played("S-07", claim), played("S-03", turn{gen, gen, asserts(at, "<b>evil</b>")}),
+		played("S-21", turn{pw, pw, asserts(at, passwordClass)}))
+}
+
+// Without JS nothing is hidden for good: every control that needs it is hidden instead.
+func TestReportWithoutJS(t *testing.T) {
+	page := rendered(t, badReport())
+	for _, form := range regexp.MustCompile(`(?s)<form.*?</form>`).FindAllString(page, -1) {
+		if !regexp.MustCompile(`^<form[^>]* class="tools"[^>]* hidden`).MatchString(form) {
+			t.Errorf("shown, but it needs JS: %.80s", form)
+		}
+		page = strings.Replace(page, form, "", 1)
+	}
+	for _, m := range regexp.MustCompile(`<button[^>]*>`).FindAllString(page, -1) {
 		if !strings.Contains(m, " hidden") {
 			t.Errorf("shown, but it needs JS: %s", m)
 		}
 	}
-	if !regexp.MustCompile(`<form[^>]* hidden`).MatchString(page) {
-		t.Error("the filters are shown, but they need JS")
+	for _, m := range regexp.MustCompile(`<section[^>]*data-panel[^>]*>`).FindAllString(page, -1) {
+		if strings.Contains(m, "hidden") {
+			t.Errorf("a section is lost: %s", m)
+		}
 	}
-	for _, id := range []string{`href="#S-03"`, `id="S-03"`, `href="#not-met"`, `id="not-met"`, "wrong answer"} {
-		if !strings.Contains(page, id) {
-			t.Errorf("%s is missing", id)
+}
+
+func TestTabs(t *testing.T) {
+	page := rendered(t, badReport())
+	var tabs, panels []string
+	for _, m := range regexp.MustCompile(`<a data-tab href="#([a-z]+)">([^<]+)(?: <small>(\d+)</small>)?</a>`).FindAllStringSubmatch(page, -1) {
+		tabs = append(tabs, strings.TrimSpace(m[1]+" "+m[3]))
+	}
+	for _, m := range regexp.MustCompile(`<section data-panel id="([a-z]+)"`).FindAllStringSubmatch(page, -1) {
+		panels = append(panels, m[1])
+	}
+	if !slices.Equal(tabs, []string{"summary", "requirements 29", "scenarios 21", "manual 15", "settings"}) {
+		t.Errorf("%q", tabs)
+	}
+	if !slices.Equal(panels, []string{"summary", "requirements", "scenarios", "manual", "settings"}) {
+		t.Errorf("%q", panels)
+	}
+}
+
+// Every link leads to one place, and every problem, requirement and scenario is such a place.
+func TestLinksLead(t *testing.T) {
+	r := badReport()
+	page := rendered(t, r)
+	ids := map[string]int{}
+	for _, m := range regexp.MustCompile(` id="([^"]+)"`).FindAllStringSubmatch(page, -1) {
+		if ids[m[1]]++; ids[m[1]] > 1 {
+			t.Errorf("%s is there twice", m[1])
+		}
+	}
+	links := map[string]bool{}
+	for _, m := range regexp.MustCompile(` href="#([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		links[m[1]] = true
+		if ids[m[1]] != 1 {
+			t.Errorf("#%s leads nowhere", m[1])
+		}
+	}
+	for _, f := range newFindings(r) {
+		if ids[f.ID] != 1 || !links[f.ID] {
+			t.Errorf("%s has no place, or nothing leads to it", f.ID)
+		}
+		if !strings.Contains(page, f.Title) || !strings.Contains(page, html.EscapeString(f.Lead)) && !strings.Contains(page, f.Lead) {
+			t.Errorf("%s is not told", f.ID)
+		}
+	}
+	for _, e := range r.Entries {
+		if ids[e.ID] != 1 {
+			t.Errorf("%s has no place", e.ID)
+		}
+	}
+	for _, s := range r.Scenarios {
+		if ids[s.ID] != 1 {
+			t.Errorf("%s has no place", s.ID)
+		}
+	}
+}
+
+func TestFindingsShowWhatTheIdPSentAsText(t *testing.T) {
+	page := rendered(t, badReport())
+	if strings.Contains(page, "<b>evil") || !strings.Contains(page, "&lt;b&gt;evil&lt;/b&gt;") {
+		t.Error("what the IdP sent is not text")
+	}
+}
+
+func TestReportIsHonest(t *testing.T) {
+	r := badReport()
+	page := rendered(t, r)
+	r.Disclaimer = suite.Disclaimer
+	for _, want := range []string{suite.Disclaimer, "never a pass", "No breach was found. If the requirement is only partly observable, that is all it says."} {
+		if !strings.Contains(page, want) {
+			t.Errorf("%q is missing", want)
 		}
 	}
 }

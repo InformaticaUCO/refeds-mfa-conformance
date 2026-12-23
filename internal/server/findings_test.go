@@ -1,0 +1,339 @@
+package server
+
+import (
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
+)
+
+const passwordClass = "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport"
+
+var (
+	everything = suite.Declarations{General: true, PHR: true, RememberDevice: true, UserG: true, UserP: true, UserPGeneral: true}
+	day        = time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+	pw         = []suite.Factor{suite.Password}
+	second     = []suite.Factor{suite.SecondFactor}
+	key        = []suite.Factor{suite.PHRFactor}
+	gen        = []suite.Factor{suite.Password, suite.SecondFactor}
+	res        = []suite.Factor{suite.Password, suite.PHRFactor}
+)
+
+type turn struct {
+	asked, done []suite.Factor
+	o           *suite.Observation // nil: the user was left stranded
+}
+
+// began is when exchange n starts, from 0. Each lasts 5 minutes, enough for the pause of S-09.
+func began(n int) time.Time { return day.Add(time.Duration(n) * 10 * time.Minute) }
+
+func asserts(t time.Time, refs ...string) *suite.Observation {
+	o := &suite.Observation{Signed: true, Status: suite.StatusSuccess, Assertions: 1}
+	for _, r := range refs {
+		o.Statements = append(o.Statements, suite.Statement{ClassRefs: []string{r}, AuthnInstant: t.Format(time.RFC3339), Instant: &t})
+	}
+	return o
+}
+
+func fails(second string) *suite.Observation {
+	return &suite.Observation{Signed: true, Status: "urn:oasis:names:tc:SAML:2.0:status:Responder", SecondStatus: second}
+}
+
+func attemptOf(sc *suite.Scenario, turns ...turn) *suite.Attempt {
+	a := &suite.Attempt{Scenario: sc.ID}
+	for i, u := range turns {
+		x := &suite.Exchange{Request: sc.Steps[i].Request, ForceAuthn: sc.Steps[i].ForceAuthn, Sent: began(i), Answers: &suite.Answers{Asked: append([]suite.Factor{}, u.asked...), Completed: u.done}}
+		if u.o == nil {
+			no := false
+			x.Answers.StillTrying, x.Answers.WayOut = &no, &no
+		} else {
+			o := *u.o
+			x.Received = began(i).Add(5 * time.Minute)
+			o.IssueInstant = x.Received
+			x.Response = &o
+		}
+		a.Exchanges = append(a.Exchanges, x)
+	}
+	return a
+}
+
+func judged(d suite.Declarations, as ...*suite.Attempt) *suite.Report {
+	return suite.NewReport(suite.Settings{Declarations: d, Tolerance: time.Minute}, "https://idp.example.org/idp", as, day)
+}
+
+func played(id string, turns ...turn) *suite.Attempt { return attemptOf(suite.Find(id), turns...) }
+
+func kinds(fs []finding) (out []string) {
+	for _, f := range fs {
+		out = append(out, f.Kind)
+	}
+	return out
+}
+
+func TestOneMistakeIsOneFinding(t *testing.T) {
+	soon := began(0).Add(5 * time.Second)
+	claim := turn{gen, pw, asserts(soon, suite.GeneralID)}
+	r := judged(everything, played("S-04", claim), played("S-07", claim), played("S-20", claim),
+		played("S-06", turn{gen, gen, asserts(soon, suite.GeneralID)}),
+		played("S-13", turn{pw, pw, asserts(soon, passwordClass)}, turn{key, nil, asserts(soon, suite.GeneralID)}))
+	fs := newFindings(r)
+	if got := kinds(fs); !slices.Equal(got, []string{"false-general", "downgrade-phr"}) {
+		t.Fatal(got)
+	}
+	f := fs[0]
+	if !slices.Equal(f.Scenarios, []string{"S-04", "S-07", "S-13", "S-20"}) || !slices.Equal(f.Entries, []string{"R-4.2.2.1-d", "R-4.2.2.2-b", "R-4.2.2.3-a"}) || len(f.Verdicts) != 7 || len(f.Rows) != 4 {
+		t.Errorf("%+v", f)
+	}
+}
+
+func TestKinds(t *testing.T) {
+	first := began(0).Add(5 * time.Second)
+	general, phr, single := asserts(first, suite.GeneralID), asserts(first, suite.PHRID), asserts(first, passwordClass)
+	signIn := turn{pw, pw, single}
+	for _, c := range []struct {
+		name, scenario string
+		turns          []turn
+		want           []string
+	}{
+		{"General claimed when nothing was requested", "S-02", []turn{{pw, pw, general}}, []string{"false-general"}},
+		{"Phishing-Resistant claimed after General", "S-03", []turn{{gen, gen, phr}}, []string{"false-phr"}},
+		{"Phishing-Resistant claimed after General, next to General", "S-03", []turn{{gen, gen, asserts(first, suite.GeneralID, suite.PHRID)}}, []string{"false-phr"}},
+		{"misspelt", "S-03", []turn{{gen, gen, asserts(first, suite.GeneralID+"/")}}, []string{"misspelt-general"}},
+		{"misspelt next to another value", "S-03", []turn{{gen, gen, asserts(first, suite.GeneralID+"/", passwordClass)}}, []string{"missing-general", "misspelt-general"}},
+		{"error although performed", "S-03", []turn{{gen, gen, fails("")}}, []string{"error-general"}},
+		{"the other strength", "S-05", []turn{{res, res, phr}}, []string{"phr-for-general"}},
+		{"the other strength as well", "S-05", []turn{{res, res, asserts(first, suite.GeneralID, suite.PHRID)}}, []string{"extra-phr"}},
+		{"another value as well", "S-08", []turn{{res, res, asserts(first, suite.PHRID, passwordClass)}}, []string{"extra-other"}},
+		{"password login", "S-04", []turn{{gen, pw, single}}, []string{"downgrade-general"}},
+		{"stranded", "S-04", []turn{{gen, pw, nil}}, []string{"stranded"}},
+		{"empty", "S-04", []turn{{gen, pw, &suite.Observation{Signed: true, Status: suite.StatusSuccess}}}, []string{"empty"}},
+		{"code missing", "S-04", []turn{{gen, pw, fails("")}}, []string{"code"}},
+		{"code missing, unknown strength", "S-21", []turn{{pw, pw, fails("")}}, []string{"code-unknown"}},
+		{"step-up from the session, claimed", "S-11", []turn{signIn, {nil, nil, phr}}, []string{"stepup-claimed"}},
+		{"no step-up, error", "S-11", []turn{signIn, {nil, nil, fails(suite.StatusNoAuthnContext)}}, []string{"stepup"}},
+		{"remembered device for Phishing-Resistant", "S-19", []turn{{pw, pw, phr}}, []string{"remembered-phr"}},
+		{"time in the future is one problem", "S-03", []turn{{gen, gen, asserts(first.Add(time.Hour), suite.GeneralID)}}, []string{"time-future"}},
+		{"time before the login", "S-03", []turn{{gen, gen, asserts(first.Add(-time.Hour), suite.GeneralID)}}, []string{"time-early"}},
+		{"time of the second factor", "S-09", []turn{{gen, gen, asserts(began(0).Add(5*time.Minute), suite.GeneralID)}}, []string{"time-later"}},
+		{"time moves", "S-14", []turn{{gen, gen, general}, {nil, nil, asserts(began(1), suite.GeneralID)}}, []string{"time-reuse"}},
+		{"time of a remembered device", "S-18", []turn{signIn, {nil, nil, asserts(began(1), suite.GeneralID)}}, []string{"time-remembered"}},
+		{"forced authentication ignored", "S-17", []turn{{gen, gen, general}, {nil, nil, general}}, []string{"forced"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := kinds(newFindings(judged(everything, played(c.scenario, c.turns...)))); !slices.Equal(got, c.want) {
+				t.Errorf("%q", got)
+			}
+		})
+	}
+}
+
+// eachCase plays every scenario with many combinations of what was asked for, completed and answered.
+func eachCase(f func(*suite.Report)) {
+	combinations := []turn{{nil, nil, nil}, {pw, pw, nil}, {pw, nil, nil}, {gen, pw, nil}, {gen, gen, nil}, {second, second, nil}, {second, nil, nil}, {res, pw, nil}, {res, res, nil}, {key, key, nil}, {key, nil, nil}}
+	answers := func(n int) []*suite.Observation {
+		at := began(n).Add(5 * time.Second)
+		withError := *asserts(at, suite.GeneralID)
+		withError.Status = "urn:oasis:names:tc:SAML:2.0:status:Responder"
+		absent, unreadable, slow := asserts(at, suite.GeneralID), asserts(at, suite.PHRID), asserts(at, suite.GeneralID)
+		absent.Statements[0].AuthnInstant, absent.Statements[0].Instant = "", nil
+		unreadable.Statements[0].AuthnInstant, unreadable.Statements[0].Instant = "yesterday", nil
+		slow.Notes = []string{"a note"}
+		out := []*suite.Observation{nil, fails(suite.StatusNoAuthnContext), fails(""), {Status: suite.StatusSuccess}, {Refusal: "invalid signature"}, &withError, absent, unreadable, slow}
+		for _, refs := range [][]string{{suite.GeneralID}, {suite.PHRID}, {suite.GeneralID, suite.PHRID}, {passwordClass}, {suite.GeneralID, passwordClass}, {suite.PHRID, passwordClass}, {suite.GeneralID + "/"}, {suite.PHRID + " "}} {
+			for _, t := range []time.Time{at, began(n).Add(5 * time.Minute), at.Add(time.Hour), at.Add(-time.Hour), began(0).Add(5 * time.Second)} {
+				out = append(out, asserts(t, refs...))
+			}
+		}
+		return out
+	}
+	opening := []turn{}
+	for _, c := range []turn{{pw, pw, nil}, {gen, gen, nil}, {res, res, nil}, {gen, pw, nil}} {
+		for _, o := range []*suite.Observation{asserts(began(0).Add(5*time.Second), suite.GeneralID), asserts(began(0).Add(5*time.Second), suite.PHRID), asserts(began(0).Add(5*time.Second), passwordClass), asserts(began(0).Add(time.Hour), suite.GeneralID), fails("")} {
+			opening = append(opening, turn{c.asked, c.done, o})
+		}
+	}
+	phrOnly := suite.Declarations{PHR: true, UserP: true}
+	for _, sc := range suite.Scenarios {
+		for _, d := range []suite.Declarations{everything, phrOnly} {
+			sc, missing := sc.For(d)
+			if len(missing) > 0 || len(sc.Steps) == 0 || d == phrOnly && sc.ID != "S-17" {
+				continue
+			}
+			last := len(sc.Steps) - 1
+			before := opening
+			if last == 0 {
+				before = []turn{{}}
+			}
+			for _, b := range before {
+				for _, c := range combinations {
+					for _, o := range answers(last) {
+						turns := []turn{{c.asked, c.done, o}}
+						if last > 0 {
+							turns = []turn{b, turns[0]}
+						}
+						a := attemptOf(sc, turns...)
+						v := sc.Judge(suite.Settings{Declarations: d, Tolerance: time.Minute}, a.Exchanges)
+						f(&suite.Report{Declarations: d, Tolerance: "1m0s", Scenarios: []suite.ScenarioReport{{ID: sc.ID, Title: sc.Title, Attempts: 1, Verdicts: v.Verdicts, NotJudged: v.Pending, Notes: v.Notes, Exchanges: a.Exchanges}}})
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestEveryFailureIsInOneFinding(t *testing.T) {
+	compare := func(a, b suite.Verdict) int {
+		return strings.Compare(a.Entry+a.Rule+a.Reason, b.Entry+b.Rule+b.Reason)
+	}
+	rules, seen := map[string]bool{}, map[string]bool{}
+	eachCase(func(r *suite.Report) {
+		var want, got []suite.Verdict
+		for _, v := range r.Scenarios[0].Verdicts {
+			if v.Outcome == suite.NotMet || v.Outcome == suite.Departs {
+				want = append(want, v)
+				rules[v.Rule] = true
+			}
+		}
+		for _, f := range newFindings(r) {
+			got = append(got, f.Verdicts...)
+			seen[f.Kind] = true
+			if _, ok := problems[f.Kind]; !ok {
+				t.Fatalf("no text for %+v", f.Verdicts)
+			}
+			if f.Title == "" || f.Lead == "" || f.Expects == "" || len(f.Rows) == 0 || len(f.Entries) == 0 {
+				t.Fatalf("incomplete: %+v", f)
+			}
+		}
+		slices.SortFunc(want, compare)
+		slices.SortFunc(got, compare)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: found %+v, want %+v", r.Scenarios[0].ID, got, want)
+		}
+	})
+	for k := range problems {
+		if !seen[k] {
+			t.Errorf("nothing gives %s: is the text needed?", k)
+		}
+	}
+	b, err := os.ReadFile("../../docs/scenarios.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`(?m)^\| ([CX]-\d+) \|`).FindAllStringSubmatch(string(b), -1) {
+		if !rules[m[1]] {
+			t.Errorf("no case fails %s", m[1])
+		}
+	}
+	for _, id := range []string{"S-02", "S-03", "S-04", "S-07", "S-08", "S-09", "S-10", "S-11", "S-12", "S-13", "S-14", "S-15", "S-16", "S-17", "S-18", "S-19", "S-20", "S-21"} {
+		if !rules[id] {
+			t.Errorf("no case fails %s", id)
+		}
+	}
+}
+
+// The texts say what was completed and asserted: check it against the evidence.
+func TestFindingsAreTrue(t *testing.T) {
+	eachCase(func(r *suite.Report) {
+		for _, f := range newFindings(r) {
+			for _, w := range f.Rows {
+				x := w.x
+				success := x.Response != nil && x.Response.Status == suite.StatusSuccess
+				bad := false
+				switch f.Kind {
+				case "false-general":
+					bad = generalDone(w.done) || !asserted(x, suite.GeneralID)
+				case "false-phr", "remembered-phr", "stepup-claimed":
+					bad = slices.Contains(w.done, suite.PHRFactor) || !asserted(x, suite.PHRID)
+				case "downgrade-general":
+					bad = generalDone(w.done) || !success
+				case "downgrade-phr":
+					bad = slices.Contains(w.done, suite.PHRFactor) || !success
+				case "error-general", "missing-general", "phr-for-general", "extra-phr":
+					bad = !generalDone(w.done)
+				case "error-phr", "missing-phr", "general-for-phr":
+					bad = !slices.Contains(w.done, suite.PHRFactor)
+				case "stranded", "stranded-done", "stranded-unknown":
+					bad = x.Response != nil
+				case "empty":
+					bad = !success || x.Response.Assertions != 0
+				case "code", "code-unknown":
+					bad = success || x.Response.SecondStatus == suite.StatusNoAuthnContext
+				case "forced", "time-reuse", "time-remembered":
+					bad = len(x.Answers.Asked) > 0
+				case "stepup":
+					bad = slices.Contains(x.Answers.Asked, suite.PHRFactor)
+				}
+				if bad {
+					t.Fatalf("%s does not follow from %+v, %+v", f.Kind, x.Answers, x.Response)
+				}
+			}
+		}
+	})
+}
+
+func TestFindingsWorstFirst(t *testing.T) {
+	soon := began(0).Add(5 * time.Second)
+	r := judged(everything,
+		played("S-21", turn{pw, pw, asserts(soon, passwordClass)}),
+		played("S-04", turn{gen, pw, fails("")}),
+		played("S-06", turn{gen, gen, asserts(soon, suite.PHRID)}))
+	fs := newFindings(r)
+	if got := kinds(fs); !slices.Equal(got, []string{"false-phr", "code", "unknown"}) {
+		t.Fatal(got)
+	}
+	if fs[0].Outcome != suite.NotMet || fs[2].Outcome != suite.Departs {
+		t.Errorf("%+v", fs)
+	}
+}
+
+func TestVerdictWithoutATextIsKept(t *testing.T) {
+	r := &suite.Report{Tolerance: "1m0s", Scenarios: []suite.ScenarioReport{{ID: "S-03", Verdicts: []suite.Verdict{{Entry: "R-4.1-a", Scenario: "S-03", Outcome: suite.NotMet, Rule: "C-99", Reason: "something new"}}}}}
+	fs := newFindings(r)
+	if len(fs) != 1 || len(fs[0].Verdicts) != 1 || !strings.Contains(fs[0].Title+fs[0].Lead, "something new") {
+		t.Errorf("%+v", fs)
+	}
+}
+
+func TestRows(t *testing.T) {
+	at := began(0).Add(5 * time.Second)
+	unsigned := fails("urn:oasis:names:tc:SAML:2.0:status:AuthnFailed")
+	unsigned.Signed = false
+	r := judged(everything, played("S-04", turn{gen, pw, unsigned}),
+		played("S-14", turn{gen, gen, asserts(at, suite.GeneralID)}, turn{nil, nil, asserts(began(1), suite.GeneralID)}))
+	fs := newFindings(r)
+	if len(fs) != 2 {
+		t.Fatal(kinds(fs))
+	}
+	w := fs[0].Rows[0]
+	if w.Asked != "General MFA" || w.Completed != "The password, but not the second factor, which the IdP asked for." || w.Answer != "Error: Responder, AuthnFailed" || !w.Unsigned {
+		t.Errorf("%+v", w)
+	}
+	w = fs[1].Rows[0]
+	if w.Asked != "General MFA, again in the same session" || w.Completed != "Nothing: the IdP did not ask. Earlier in the session: the password and the second factor." || w.Answer != "Success" ||
+		len(w.Values) != 1 || w.Values[0].Name != "General MFA" || w.Note != "AuthnInstant moved from 03:00:05 to 03:10:00 UTC." {
+		t.Errorf("%+v", w)
+	}
+}
+
+func TestHintsFollowFromTheEvidence(t *testing.T) {
+	at := began(0).Add(5 * time.Second)
+	look := func(id string, turns ...turn) string {
+		return newFindings(judged(everything, played(id, turns...)))[0].Look
+	}
+	if got := look("S-04", turn{gen, pw, asserts(at, suite.GeneralID)}); !strings.Contains(got, "asked for the missing factor") {
+		t.Error(got)
+	}
+	if got := look("S-04", turn{pw, pw, asserts(at, suite.GeneralID)}); !strings.Contains(got, "did not ask for the missing factor") {
+		t.Error(got)
+	}
+	if got := look("S-03", turn{gen, gen, asserts(at.Add(2*time.Hour), suite.GeneralID)}); !strings.Contains(got, "time zone") {
+		t.Error(got)
+	}
+	if got := look("S-03", turn{gen, gen, asserts(at.Add(2*time.Hour+20*time.Minute), suite.GeneralID)}); strings.Contains(got, "time zone") {
+		t.Error(got)
+	}
+}
