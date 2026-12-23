@@ -107,6 +107,11 @@ func (x *Exchange) Finished() bool { return x.Answered() || x.Answers.Abandoned(
 // Answered says that there is a response that was not refused.
 func (x *Exchange) Answered() bool { return x.Response != nil && x.Response.Refusal == "" }
 
+// Settled says that nothing more is expected from the tester either. Answers from before the response may be incomplete.
+func (x *Exchange) Settled() bool {
+	return x.Finished() && x.Answers != nil && (x.Answers.StillTrying == nil || x.Answers.Abandoned())
+}
+
 // Settings of a run.
 type Settings struct {
 	Declarations Declarations

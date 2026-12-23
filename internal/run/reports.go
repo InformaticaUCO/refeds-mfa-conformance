@@ -250,7 +250,7 @@ func progress(rep *suite.Report) (done, total int) {
 
 func complete(xs []*suite.Exchange) bool {
 	for _, x := range xs {
-		if !x.Finished() || x.Answers == nil {
+		if !x.Settled() {
 			return false
 		}
 		if x.Answers.Abandoned() {
