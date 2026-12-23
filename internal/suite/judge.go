@@ -743,7 +743,7 @@ func judgeS18(j *judge) {
 		j.fail("S-18", "the answer is "+outline(x2), "R-4.2.2.1-d")
 		return
 	}
-	j.add(Permissive, "S-18", "second factor skipped on a remembered device", []string{"R-4.2.2.1-a", "R-4.2.2.3-a"})
+	j.met("S-18", "second factor skipped on a remembered device", "R-4.2.2.1-a", "R-4.2.2.3-a")
 	ts := x2.times(GeneralID)
 	if len(ts) == 0 || !j.clocksAgree(x2) {
 		return

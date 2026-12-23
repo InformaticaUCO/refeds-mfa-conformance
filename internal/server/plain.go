@@ -1,6 +1,7 @@
 package server
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -71,7 +72,7 @@ var reasonTexts = map[string]string{
 	"exact identifier":                                   "The identifier is exact.",
 	"AuthnInstant present":                               "The answer carries a valid time of authentication.",
 	"the top-level status is an error":                   "The answer had no assertion, and its status is an error.",
-	"NoAuthnContext; the SP cannot tell the cause":       "The error has the code NoAuthnContext. The code is the same for a request not reached and one not understood.",
+	"NoAuthnContext; the SP cannot tell the cause":       "The error has the code NoAuthnContext.",
 	"NoAuthnContext":                                     "The error has the code NoAuthnContext.",
 	"General asserted":                                   "The answer says General MFA.",
 	"nothing else asserted":                              "The answer says nothing else.",
@@ -85,11 +86,11 @@ var reasonTexts = map[string]string{
 	"AuthnInstant did not advance":                       "The time did not move.",
 	"the General identifier alone":                       "The answer says General MFA and nothing else.",
 	"the user was authenticated again":                   "The IdP authenticated the user again.",
-	"error returned: the device was not accepted (A-1)":  "The IdP returned an error: it does not take the remembered device as a factor. That conforms.",
+	"error returned: the device was not accepted (A-1)":  "The IdP returned an error: it does not take the remembered device as a factor, which is allowed.",
 	"no Phishing-Resistant identifier asserted":          "The answer does not claim Phishing-Resistant MFA.",
-	"second factor skipped on a remembered device":       "The IdP skipped the second factor on a remembered device and claimed General MFA. Whether the profile allows that is debatable; the suite accepts it (reading A-1).",
-	"session reused":                                     "The IdP answered from the session, without asking for anything. It may.",
-	"session not reused":                                 "The IdP asked for something again. It may.",
+	"second factor skipped on a remembered device":       "The IdP skipped the second factor on a remembered device, which is allowed.",
+	"session reused":                                     "The IdP answered from the session, which is allowed.",
+	"session not reused":                                 "The IdP asked for something again, which is allowed.",
 	"errorURL absent":                                    "The metadata has no errorURL. It is only encouraged.",
 	"AuthnInstant is that of the first exchange":         "The time is that of the first login.",
 	"no identifier asserted: the IdP failed closed; what is missing is the error": "The IdP claimed no MFA and let nobody in. What is missing is the error.",
@@ -106,18 +107,23 @@ func inPlainWords(reason string) string {
 	if which, ok := strings.CutPrefix(reason, "all the factors were asked for again; "); ok {
 		return "The IdP asked for all the factors again, so either time is right. " + which + "."
 	}
-	if strings.HasSuffix(reason, "belongs to neither exchange (A-27)") {
-		return "The time is that of neither login. The profile does not say when a session ends, so this is only recorded (A-27)."
+	if strings.Contains(reason, "belongs to neither exchange") {
+		return "The time is that of neither login. For information only."
 	}
 	return ""
 }
+
+var citation = regexp.MustCompile(` \(A-\d+\)|breach of A-\d+: `)
+
+// uncited leaves out the decisions that a text of the judge cites: the page states the rules, and docs/ has their reasoning.
+func uncited(s string) string { return citation.ReplaceAllString(s, "") }
 
 // explain is inPlainWords with the reason itself as a last resort.
 func explain(v suite.Verdict) string {
 	if s := inPlainWords(v.Reason); s != "" {
 		return s
 	}
-	return capital(v.Reason) + "."
+	return capital(uncited(v.Reason)) + "."
 }
 
 // action is what the reader can do about something not judged.
@@ -143,36 +149,36 @@ var advices = []struct {
 	part string
 	advice
 }{
-	{"not run", advice{runFirst, "Not run yet.", "Start from the home page of the suite.", ""}},
-	{"not started", advice{finish, "A login of the scenario has not been started.", "Go on with it from the home page of the suite.", ""}},
-	{"response refused", advice{doAgain, "The suite refused the answer of the IdP because of a SAML fault, so it proves nothing.", "Correct the fault and repeat.", ""}},
-	{"no response yet", advice{finish, "The IdP has not answered yet.", "Finish the login. If it cannot go on, say so in the page of the scenario.", ""}},
-	{"the answers are from before the response", advice{finish, "The questions were answered without knowing of the response, so the answers may no longer be right.", "Open the scenario and confirm or correct them. There is no need to repeat it.", ""}},
-	{"Q-1 not answered", advice{finish, "The suite does not know what the user completed.", "Answer the question in the page of the scenario.", ""}},
-	{"Q-2 not answered", advice{finish, "The suite does not know if the user was left stranded.", "Answer the question in the page of the scenario.", ""}},
-	{"offered a way forward or back", advice{doAgain, "The user stopped although the IdP offered a way forward or back.", "Repeat, and take that way.", ""}},
-	{"it was restarted", advice{doAgain, "A login was restarted, and what the user completed in the lost one may still count.", "Start the scenario again with a fresh browser.", ""}},
-	{"the time of the lost login", advice{doAgain, "A login was restarted, so the time may be that of the lost one.", "Start the scenario again with a fresh browser.", ""}},
-	{"only a second factor was completed", advice{doAgain, "The user completed a second factor without a password: there was a session from before, or it does both factors.", "Start again with a fresh browser. If the IdP still asks for no password, use a user with two separate factors.", ""}},
-	{"no factor can have been bypassed", advice{doAgain, "The user completed nothing, so there was no factor to skip.", "Repeat, and complete the password.", ""}},
-	{"whether a second factor was asked for", advice{finish, "It is not clear if the IdP asked for a second factor after the password.", "Correct the answers in the page of the scenario.", ""}},
-	{"there was a session already", advice{doAgain, "The IdP answered without asking for anything: there was a session from before.", "Repeat in a new private window.", ""}},
-	{"for a factor of the session and did not complete it", advice{doAgain, "The IdP asked again for a factor and the user did not complete it, so the strength reached is unknown.", "Repeat, and complete what the IdP asks for.", ""}},
-	{"not all the factors were asked for again", advice{none, "The IdP asked for only some of the factors again and returned an error, which may be right (decision A-5).", "", ""}},
-	{"the clock of the IdP differs", advice{doAgain, "The clocks of the IdP and the suite do not agree, so the times cannot be compared.", "Synchronise the clocks and repeat, or raise the clock tolerance.", ""}},
-	{"is not what the scenario needs", advice{doAgain, "The user did not complete what the scenario needs.", "Repeat, following the instructions of the scenario.", ""}},
-	{"insists on a second factor", advice{none, "The IdP always asks this user for a second factor. To judge this scenario, use a user without one.", "", ""}},
-	{"did not wait", advice{doAgain, "The user did not wait long enough between the two factors, so their times cannot be told apart.", "Repeat, enter the password at once and wait after it.", ""}},
-	{"AuthnInstant cannot be compared", advice{none, "The times cannot be compared, because an answer claims no MFA or has no valid time.", "", ""}},
-	{"so there was no reuse to judge", advice{none, "The IdP asked for something again, which it may. There was no reuse to judge.", "", ""}},
+	{"not run", advice{runFirst, "Not run yet.", "Start from the home page.", ""}},
+	{"not started", advice{finish, "A login is left to do.", "Go on from the home page.", ""}},
+	{"response refused", advice{doAgain, "The answer of the IdP has a SAML fault, so it proves nothing.", "Correct the fault first.", ""}},
+	{"no response yet", advice{finish, "The IdP has not answered yet.", "Finish the login or, if it is stuck, say so in the scenario.", ""}},
+	{"the answers are from before the response", advice{finish, "The questions were answered without knowing of the response.", "Open the scenario and confirm or correct the answers.", ""}},
+	{"Q-1 not answered", advice{finish, "The suite does not know what the user completed.", "Answer the question in the scenario.", ""}},
+	{"Q-2 not answered", advice{finish, "The suite does not know if the user was left stranded.", "Answer the question in the scenario.", ""}},
+	{"offered a way forward or back", advice{doAgain, "The user stopped although the IdP offered a way forward or back.", "Take that way.", ""}},
+	{"it was restarted", advice{doAgain, "A login was restarted, and what the user completed in the lost one may still count.", "Start with a fresh browser.", ""}},
+	{"the time of the lost login", advice{doAgain, "A login was restarted, so the time may be that of the lost one.", "Start with a fresh browser.", ""}},
+	{"only a second factor was completed", advice{doAgain, "The user completed a second factor without a password: there was a session from before, or it does both factors.", "Start with a fresh browser. If the IdP still asks for no password, use a user with two separate factors.", ""}},
+	{"no factor can have been bypassed", advice{doAgain, "The user completed nothing, so there was no factor to skip.", "Complete the password.", ""}},
+	{"whether a second factor was asked for", advice{finish, "It is not clear if the IdP asked for a second factor after the password.", "Correct the answers in the scenario.", ""}},
+	{"there was a session already", advice{doAgain, "There was a session from before, so the IdP asked for nothing.", "Use a new private window.", ""}},
+	{"for a factor of the session and did not complete it", advice{doAgain, "The user did not complete a factor that the IdP asked for again.", "Complete what the IdP asks for.", ""}},
+	{"not all the factors were asked for again", advice{none, "The IdP asked for only some factors again and returned an error. That is not judged.", "", ""}},
+	{"the clock of the IdP differs", advice{doAgain, "The clocks of the IdP and the suite do not agree.", "Synchronise them, or raise the clock tolerance.", ""}},
+	{"is not what the scenario needs", advice{doAgain, "The user did not complete what the scenario needs.", "Follow its instructions.", ""}},
+	{"insists on a second factor", advice{none, "The IdP always asks this user for a second factor. Use a user without one.", "", ""}},
+	{"did not wait", advice{doAgain, "The user did not wait long enough between the two factors.", "Enter the password at once and wait after it.", ""}},
+	{"AuthnInstant cannot be compared", advice{none, "The times cannot be compared: an answer claims no MFA or has no valid time.", "", ""}},
+	{"so there was no reuse to judge", advice{none, "The IdP asked for something again, which is allowed, so no session was reused.", "", ""}},
 	{"did not reuse the session to answer", advice{none, "The IdP asked for nothing, but did not answer from the session either.", "", ""}},
-	{"the tester completed nothing", advice{doAgain, "The user completed nothing.", "Repeat, and complete what the IdP asks for.", ""}},
+	{"the tester completed nothing", advice{doAgain, "The user completed nothing.", "Complete what the IdP asks for.", ""}},
 	{"no factor was skipped", advice{none, "The IdP asked for the second factor on the remembered device, so nothing was skipped.", "", ""}},
 	{"the password was asked for again", advice{none, "The IdP asked for the password again, so either time is right.", "", ""}},
 	{"the remembered device replaced nothing", advice{none, "The IdP asked for the authenticator on the remembered device, so nothing was replaced.", "", ""}},
-	{"needs the declarations", advice{declare, "It needs something that the configuration does not declare.", "If it is true of your IdP and users, declare it in the configuration.", ""}},
-	{"does not fit the current declarations", advice{doAgain, "The last attempt no longer counts, because the declarations or the clock tolerance changed.", "Start again from the home page of the suite.", ""}},
-	{"nothing in it settled this entry", advice{none, "The scenario ran, but gave no occasion to judge this.", "", ""}},
+	{"needs the declarations", advice{declare, "The configuration does not declare what it needs.", "Declare that only if it is true.", ""}},
+	{"does not fit the current declarations", advice{doAgain, "The settings changed, so the last attempt no longer counts.", "Start again from the home page.", ""}},
+	{"nothing in it settled this entry", advice{none, "The case did not come up.", "", ""}},
 }
 
 func adviceFor(why string) advice {
@@ -194,7 +200,7 @@ func adviceFor(why string) advice {
 		}
 		return out
 	}
-	return advice{Action: doAgain, Why: "Not judged: " + why + ".", Do: "Start again from the home page of the suite."}
+	return advice{Action: doAgain, Why: capital(uncited(why)) + ".", Do: "Start again from the home page."}
 }
 
 // task is something to do in one or more scenarios for the same reason.
@@ -205,7 +211,6 @@ type task struct {
 
 type taskItem struct {
 	ID, Title, Detail string
-	Settles           int // requirements without a result that the scenario covers
 }
 
 var declarationTexts = map[string]string{
@@ -215,6 +220,11 @@ var declarationTexts = map[string]string{
 	"D-4": "User G can complete General MFA",
 	"D-5": "User P can complete Phishing-Resistant MFA",
 	"D-6": "User P can also complete General MFA",
+}
+
+// Brief says that the scenarios are named by their ID alone.
+func (t task) Brief() bool {
+	return len(t.Items) > 3 && !slices.ContainsFunc(t.Items, func(i taskItem) bool { return i.Detail != "" })
 }
 
 // newTasks says how to get what is not judged, and which requirements stay without a result although their scenarios ran.
@@ -242,7 +252,6 @@ func newTasks(r *suite.Report) (tasks []task, stuck []suite.EntryReport) {
 		only := false // to settle something, there is nothing else to do
 		for _, e := range covers[s.ID] {
 			if open[e] {
-				item.Settles++
 				only = only || !waiting[e]
 			}
 		}
@@ -260,9 +269,6 @@ func newTasks(r *suite.Report) (tasks []task, stuck []suite.EntryReport) {
 	}
 	order := []action{doAgain, finish, runFirst, declare}
 	slices.SortStableFunc(tasks, func(a, b task) int { return slices.Index(order, a.Action) - slices.Index(order, b.Action) })
-	for _, t := range tasks {
-		slices.SortStableFunc(t.Items, func(a, b taskItem) int { return b.Settles - a.Settles })
-	}
 	for _, t := range tasks {
 		for _, i := range t.Items {
 			for _, e := range covers[i.ID] {
@@ -285,11 +291,11 @@ func due(s suite.ScenarioReport) (advice, bool) {
 		if a.Action == declare {
 			var needs []string
 			for _, d := range s.Missing {
-				needs = append(needs, d+": "+declarationTexts[d])
+				needs = append(needs, declarationTexts[d]+" ("+d+")")
 			}
-			a.Detail = strings.Join(needs, "; ")
+			a.Why = "Not declared: " + strings.Join(needs, "; ") + "."
 			if s.Stale {
-				a.Why = "The last attempt no longer counts, because it needs something that is not declared any more."
+				a.Why = "The settings changed, so the last attempt no longer counts. " + a.Why
 			}
 		}
 		if a.Action != none {

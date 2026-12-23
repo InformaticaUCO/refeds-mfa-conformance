@@ -159,7 +159,6 @@ const (
 	Met           Outcome = "met"
 	NotMet        Outcome = "not met"
 	Departs       Outcome = "departs from a recommendation"
-	Permissive    Outcome = "conforms under the permissive reading of A-1"
 	NotApplicable Outcome = "not applicable"
 	Manual        Outcome = "manual"
 	Recorded      Outcome = "recorded"

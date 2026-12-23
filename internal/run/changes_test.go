@@ -24,12 +24,12 @@ func happened(c <-chan struct{}) bool {
 func TestEveryChangeIsAnnounced(t *testing.T) {
 	idp, dir := newIdP(), t.TempDir()
 	rs := reports(t, dir, minute, idp, entity, acs)
-	announces := func(name string, want bool, f func()) {
+	announces := func(name string, want uint64, f func()) {
 		t.Helper()
 		before, next := rs.Changes()
 		f()
-		if after, _ := rs.Changes(); (after != before) != want || happened(next) != want {
-			t.Errorf("%s: announced %v, want %v", name, after != before, want)
+		if after, _ := rs.Changes(); after-before != want || happened(next) != (want > 0) {
+			t.Errorf("%s: announced %d times, want %d", name, after-before, want)
 		}
 	}
 	must := func(err error) {
@@ -40,34 +40,34 @@ func TestEveryChangeIsAnnounced(t *testing.T) {
 	}
 	var r *Run
 	var id, msg string
-	announces("new report", true, func() {
+	announces("new report", 1, func() {
 		var err error
 		r, err = rs.New()
 		must(err)
 	})
 	first := r.ID()
-	announces("attempt", true, func() {
+	announces("attempt", 1, func() {
 		_, a, err := rs.Start("S-03")
 		must(err)
 		id = a.Exchanges[0].ID
 	})
-	announces("request", true, func() {
+	announces("request", 1, func() {
 		req, err := r.Begin(id)
 		must(err)
 		_, msg, _ = idp.SignIn(req.Redirect, suite.Factors, 0)
 	})
-	announces("refused response", true, func() {
+	announces("refused response", 1, func() {
 		_, _, err := r.Receive(id, "bm8=")
 		must(err)
 	})
-	announces("response", true, func() {
+	announces("response", 1, func() {
 		_, _, err := r.Receive(id, msg)
 		must(err)
 	})
-	announces("answers", true, func() { must(r.Answer(id, suite.Answers{Asked: []suite.Factor{}})) })
-	announces("reading", false, func() { r.Report() })
-	announces("invalid answers", false, func() { _ = r.Answer(id, suite.Answers{}) })
-	announces("restart", true, func() {
+	announces("answers", 1, func() { must(r.Answer(id, suite.Answers{Asked: []suite.Factor{}})) })
+	announces("reading", 0, func() { r.Report() })
+	announces("invalid answers", 0, func() { _ = r.Answer(id, suite.Answers{}) })
+	announces("attempt, request and restart", 3, func() {
 		_, a, err := rs.Start("S-04")
 		must(err)
 		_, err = r.Begin(a.Exchanges[0].ID)
@@ -78,16 +78,16 @@ func TestEveryChangeIsAnnounced(t *testing.T) {
 			t.Error("the restart itself is not announced")
 		}
 	})
-	announces("reset", true, func() { must(r.Reset()) })
-	announces("another report", true, func() {
+	announces("reset", 1, func() { must(r.Reset()) })
+	announces("another report", 1, func() {
 		_, err := rs.New()
 		must(err)
 	})
-	announces("continue", true, func() {
+	announces("continue", 1, func() {
 		_, err := rs.Continue(first)
 		must(err)
 	})
-	announces("continue the open one", false, func() {
+	announces("continue the open one", 0, func() {
 		_, err := rs.Continue(first)
 		must(err)
 	})
@@ -98,8 +98,8 @@ func TestEveryChangeIsAnnounced(t *testing.T) {
 	}
 	same, _ := rs.Setup()
 	same.Settings.Tolerance = time.Second
-	announces("settings of the open report", true, func() { configure(same) })
-	announces("a change in the report after them", true, func() {
+	announces("settings of the open report", 1, func() { configure(same) })
+	announces("a change in the report after them", 1, func() {
 		_, _, err := rs.Start("S-03")
 		must(err)
 	})
@@ -109,17 +109,27 @@ func TestEveryChangeIsAnnounced(t *testing.T) {
 	must(err)
 	other.SP, err = same.SP.With(e, false)
 	must(err)
-	announces("another IdP, which closes the report", true, func() { configure(other) })
-	announces("settings with no report open", true, func() { configure(same) })
+	announces("another IdP, which closes the report", 1, func() { configure(other) })
+	announces("settings with no report open", 1, func() { configure(same) })
 	_, err = rs.New()
 	must(err)
 	must(os.RemoveAll(dir))
 	must(os.WriteFile(dir, nil, 0o600))
-	announces("a change that is not saved", false, func() {
+	announces("a change that is not saved", 0, func() {
 		if _, _, err := rs.Start("S-03"); err == nil {
 			t.Error("saved over a file")
 		}
 	})
+}
+
+func TestFirstAttemptIsAnnouncedOnce(t *testing.T) {
+	rs := reports(t, t.TempDir(), minute, newIdP(), entity, acs)
+	if _, _, err := rs.Start("S-03"); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := rs.Changes(); n != 1 {
+		t.Errorf("announced %d times", n)
+	}
 }
 
 // Nobody has to be reading, and many changes are one for who reads late.

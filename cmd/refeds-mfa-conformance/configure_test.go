@@ -80,13 +80,7 @@ func TestServeAndConfigure(t *testing.T) {
 				t.Errorf("%d %v", code, err)
 			}
 		}()
-		for range 100 { // until it listens
-			if resp, err := http.Get(base + "/api/reports"); err == nil {
-				_ = resp.Body.Close()
-				break
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		listening(t, addr, done)
 		use()
 		cancel()
 		<-done

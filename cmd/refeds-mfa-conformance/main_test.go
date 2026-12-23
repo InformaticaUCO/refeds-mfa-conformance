@@ -18,6 +18,22 @@ import (
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
 )
 
+// listening waits until the suite listens or ends. There is no limit, because making the key of the SP may take long.
+func listening[T any](t *testing.T, addr string, done <-chan T) {
+	t.Helper()
+	for {
+		if c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr); err == nil {
+			_ = c.Close()
+			return
+		}
+		select {
+		case <-done:
+			t.Fatal("the suite ended")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
 // From the configuration file to the report and the exit code, over real HTTP.
 func TestServe(t *testing.T) {
 	for name, tt := range map[string]struct {
@@ -57,13 +73,8 @@ func TestServe(t *testing.T) {
 			}()
 
 			client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-			var resp *http.Response
-			for range 100 { // until it listens
-				if resp, err = client.Post(base+"/api/scenarios/S-04/attempts", "application/json", nil); err == nil {
-					break
-				}
-				time.Sleep(50 * time.Millisecond)
-			}
+			listening(t, addr, done)
+			resp, err := client.Post(base+"/api/scenarios/S-04/attempts", "application/json", nil)
 			if err != nil {
 				t.Fatal(err)
 			}

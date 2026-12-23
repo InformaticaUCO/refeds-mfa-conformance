@@ -96,7 +96,7 @@ func TestWizard(t *testing.T) {
 		t.Errorf("new report in the API: %d", code)
 	}
 	code, body, h := c.do(http.MethodGet, "/configuration", "", "")
-	if code != http.StatusOK || strings.Contains(body, "<script") || h.Get("Content-Security-Policy") != csp {
+	if code != http.StatusOK || h.Get("Content-Security-Policy") != pageCSP {
 		t.Errorf("%d %s", code, body)
 	}
 	for _, want := range []string{c.base + "/saml/acs", `href="/saml/metadata" download`, "D-6", "asks anyway", `name="clock_tolerance"`, `value="60s"`, "http://localhost:8642"} {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -133,8 +134,9 @@ func TestEventsCoalesce(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	cancel()
 	<-ended
-	if n := strings.Count(w.Body.String(), "data: "); n != 2 {
-		t.Errorf("%d events, want the first and one for all the changes: %s", n, w.Body)
+	seen := slices.Compact(strings.Fields(strings.ReplaceAll(w.Body.String(), "data: ", ""))) // a heartbeat may repeat one
+	if len(seen) != 2 || !strings.HasSuffix(seen[1], "-5") {
+		t.Errorf("%q, want the first and one for all the changes", seen)
 	}
 }
 

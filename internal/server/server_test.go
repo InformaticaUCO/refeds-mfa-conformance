@@ -194,7 +194,7 @@ func TestAutomation(t *testing.T) {
 	}
 	var rep suite.Report
 	c.json(http.MethodGet, "/api/report", nil, &rep)
-	if rep.HasNotMet || rep.Summary[suite.NotJudged] > 0 || rep.Summary[suite.Met] < 24 || rep.Summary[suite.Permissive] != 2 {
+	if rep.HasNotMet || rep.Summary[suite.NotJudged] > 0 || rep.Summary[suite.Met] < 26 {
 		t.Errorf("%+v", rep.Summary)
 	}
 }
@@ -301,9 +301,9 @@ func TestUntrustedContentIsEscaped(t *testing.T) {
 	c.json(http.MethodPost, "/api/exchanges/"+a.Exchanges[0].ID+"/answers", suite.Answers{Asked: []suite.Factor{suite.Password, suite.SecondFactor}, Completed: []suite.Factor{suite.Password, suite.SecondFactor}}, nil)
 	for _, p := range []string{"/report", "/scenarios/S-03", "/"} {
 		_, body, _ := c.do(http.MethodGet, p, "", "")
-		ours := []string{liveJS}
+		ours := []string{themeJS, liveJS}
 		if p == "/report" {
-			ours = []string{reportJS, liveJS}
+			ours = []string{themeJS, reportJS, liveJS}
 		}
 		if got := scriptsOf(t, body); !slices.Equal(got, ours) {
 			t.Errorf("%s runs what the IdP sent", p)

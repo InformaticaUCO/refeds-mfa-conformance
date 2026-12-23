@@ -67,13 +67,7 @@ func TestServeStopAndContinue(t *testing.T) {
 			}
 			done <- code
 		}()
-		for range 100 { // until it listens
-			if resp, err := client.Get(base + "/api/reports"); err == nil {
-				_ = resp.Body.Close()
-				break
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		listening(t, addr, done)
 		use()
 		cancel()
 		if code := <-done; code != want {

@@ -96,6 +96,6 @@ Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed:
 
 {{define "result"}}{{if .State.Verdicts}}<ul class="verdicts by-entry">{{range .State.Verdicts}}<li>{{if $.Open}}<a href="/report#{{.Entry}}">{{.Entry}}</a>{{else}}<span>{{.Entry}}</span>{{end}} {{template "why" .}}</li>
 {{end}}</ul>
-{{end}}{{range .State.NotJudged}}<p>Not judged: {{.}}.</p>
-{{end}}{{range .State.Notes}}<p>{{.}}</p>
+{{end}}{{range .State.NotJudged}}<p>Not judged: {{uncited .}}.</p>
+{{end}}{{range .State.Notes}}<p>{{uncited .}}</p>
 {{end}}{{end}}

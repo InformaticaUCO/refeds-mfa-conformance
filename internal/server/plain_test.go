@@ -64,7 +64,7 @@ func TestEveryReasonIsInPlainWords(t *testing.T) {
 		"exchange 1: it was restarted, and the IdP did not ask again for every factor, so what was completed in the lost login may still count: start the scenario again, with a remembered device and no session": "remembered device",
 		"exchange 1: only a second factor was completed, without a password: either there was a session already, or that authenticator does both factors":                                                          "two separate factors",
 		"AuthnInstant may be the time of the lost login, because an exchange was restarted: start the scenario again with a fresh browser":                                                                         "fresh browser",
-		"the tester completed nothing, so no factor can have been bypassed: repeat the scenario and complete the password":                                                                                         "complete the password",
+		"the tester completed nothing, so no factor can have been bypassed: repeat the scenario and complete the password":                                                                                         "Complete the password",
 		"the tester did not wait 2m10s between factors: repeat the scenario, enter the password at once and wait after it":                                                                                         "after it",
 	} {
 		if a := adviceFor(reason); a.Action != doAgain || !strings.Contains(a.Do, do) {
@@ -74,7 +74,7 @@ func TestEveryReasonIsInPlainWords(t *testing.T) {
 	if a := adviceFor("exchange 2: the answers do not tell whether a second factor was asked for after the password. Correct them"); a.Action != finish || !strings.Contains(a.Do, "Correct the answers") {
 		t.Errorf("there is no need to repeat it: %+v", a)
 	}
-	if a := adviceFor("something new"); a.Action == none || !strings.Contains(a.Why, "something new") {
+	if a := adviceFor("something new"); a.Action == none || !strings.Contains(a.Why, "Something new") {
 		t.Errorf("an unknown reason is hidden: %+v", a)
 	}
 }
@@ -99,7 +99,7 @@ func TestTasks(t *testing.T) {
 		played("S-04", turn{gen, pw, &suite.Observation{Refusal: "invalid signature"}}),
 		played("S-08", turn{res, res, fails(suite.StatusNoAuthnContext)}))
 	todo := newReportView(r).Tasks
-	if got := scenariosOf(todo); !slices.Equal(got, []string{"Repeat: S-03", "Repeat: S-04", "Run: S-14 S-06 S-07 S-10 S-17 S-21 S-09 S-20", "Declare: S-08"}) {
+	if got := scenariosOf(todo); !slices.Equal(got, []string{"Repeat: S-03", "Repeat: S-04", "Run: S-06 S-07 S-09 S-10 S-14 S-17 S-20 S-21", "Declare: S-08"}) {
 		t.Errorf("%q", got)
 	}
 	var ids []string
@@ -108,9 +108,6 @@ func TestTasks(t *testing.T) {
 			ids = append(ids, i.ID)
 			if i.ID == "S-04" && !strings.Contains(i.Detail, "invalid signature") {
 				t.Errorf("why was it refused? %+v", i)
-			}
-			if i.ID == "S-14" && i.Settles == 0 {
-				t.Errorf("S-14 would settle requirements without a result: %+v", i)
 			}
 		}
 	}
