@@ -292,11 +292,14 @@ func (v *reportView) newHeadline() headline {
 	if incomplete {
 		also = ", and the test is incomplete"
 	}
+	leftOut := slices.ContainsFunc(v.Report.Scenarios, func(s suite.ScenarioReport) bool { return len(s.LeftOut) > 0 })
 	switch {
 	case count[suite.NotMet] > 0:
 		return headline{suite.NotMet, "The IdP does not meet the profile" + also}
 	case count[suite.Departs] > 0:
 		return headline{suite.Departs, "The IdP does not follow every recommendation" + also}
+	case leftOut:
+		return headline{suite.NotJudged, "Incomplete: an attempt that no longer counts had a requirement not met"}
 	case count[suite.NotJudged] == len(v.Entries)-count[suite.Manual]-count[suite.NotApplicable]:
 		return headline{suite.NotJudged, "Nothing is judged yet"}
 	case incomplete:

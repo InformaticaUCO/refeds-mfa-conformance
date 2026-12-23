@@ -153,17 +153,22 @@ var advices = []struct {
 	{"not started", advice{finish, "A login is left to do.", "Go on from the home page.", ""}},
 	{"response refused", advice{doAgain, "The answer of the IdP has a SAML fault, so it proves nothing.", "Correct the fault first.", ""}},
 	{"no response yet", advice{finish, "The IdP has not answered yet.", "Finish the login or, if it is stuck, say so in the scenario.", ""}},
-	{"the answers are from before the response", advice{finish, "The questions were answered before the IdP did.", "Open the scenario and confirm or correct the answers.", ""}},
+	{"the answers are from before the response", advice{finish, "The questions were answered without knowing of the response.", "Open the scenario and confirm or correct the answers.", ""}},
 	{"Q-1 not answered", advice{finish, "The suite does not know what the user completed.", "Answer the question in the scenario.", ""}},
 	{"Q-2 not answered", advice{finish, "The suite does not know if the user was left stranded.", "Answer the question in the scenario.", ""}},
 	{"offered a way forward or back", advice{doAgain, "The user stopped although the IdP offered a way forward or back.", "Take that way.", ""}},
+	{"it was restarted", advice{doAgain, "A login was restarted, and what the user completed in the lost one may still count.", "Start with a fresh browser.", ""}},
+	{"the time of the lost login", advice{doAgain, "A login was restarted, so the time may be that of the lost one.", "Start with a fresh browser.", ""}},
+	{"only a second factor was completed", advice{doAgain, "The user completed a second factor without a password: there was a session from before, or it does both factors.", "Start with a fresh browser. If the IdP still asks for no password, use a user with two separate factors.", ""}},
+	{"no factor can have been bypassed", advice{doAgain, "The user completed nothing, so there was no factor to skip.", "Complete the password.", ""}},
+	{"whether a second factor was asked for", advice{finish, "It is not clear if the IdP asked for a second factor after the password.", "Correct the answers in the scenario.", ""}},
 	{"there was a session already", advice{doAgain, "There was a session from before, so the IdP asked for nothing.", "Use a new private window.", ""}},
 	{"for a factor of the session and did not complete it", advice{doAgain, "The user did not complete a factor that the IdP asked for again.", "Complete what the IdP asks for.", ""}},
 	{"not all the factors were asked for again", advice{none, "The IdP asked for only some factors again and returned an error. That is not judged.", "", ""}},
 	{"the clock of the IdP differs", advice{doAgain, "The clocks of the IdP and the suite do not agree.", "Synchronise them, or raise the clock tolerance.", ""}},
 	{"is not what the scenario needs", advice{doAgain, "The user did not complete what the scenario needs.", "Follow its instructions.", ""}},
 	{"insists on a second factor", advice{none, "The IdP always asks this user for a second factor. Use a user without one.", "", ""}},
-	{"did not wait", advice{doAgain, "The user did not wait long enough between the two factors.", "Wait as the scenario says.", ""}},
+	{"did not wait", advice{doAgain, "The user did not wait long enough between the two factors.", "Enter the password at once and wait after it.", ""}},
 	{"AuthnInstant cannot be compared", advice{none, "The times cannot be compared: an answer claims no MFA or has no valid time.", "", ""}},
 	{"so there was no reuse to judge", advice{none, "The IdP asked for something again, which is allowed, so no session was reused.", "", ""}},
 	{"did not reuse the session to answer", advice{none, "The IdP asked for nothing, but did not answer from the session either.", "", ""}},
@@ -189,6 +194,9 @@ func adviceFor(why string) advice {
 			_, by, _ := strings.Cut(why, "differs by ")
 			by, _, _ = strings.Cut(by, ",")
 			out.Detail = "they differ by " + by
+		}
+		if strings.Contains(why, "with a remembered device") {
+			out.Do = strings.Replace(out.Do, "with a fresh browser", "with a remembered device and no session", 1)
 		}
 		return out
 	}

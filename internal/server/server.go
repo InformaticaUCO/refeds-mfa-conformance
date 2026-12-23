@@ -284,12 +284,12 @@ func (h *server) view(r *run.Run, sc *suite.Scenario, i int, id string) (exchang
 
 func state(x *suite.Exchange) string {
 	switch {
-	case x.Response != nil && x.Response.Refusal != "":
-		return "refused"
-	case x.Response != nil:
+	case x.Answered():
 		return "received"
 	case x.Answers.Abandoned():
 		return "abandoned"
+	case x.Response != nil:
+		return "refused"
 	case !x.Sent.IsZero():
 		return "waiting"
 	}

@@ -239,6 +239,10 @@ func TestPages(t *testing.T) {
 	if !strings.Contains(body, "wait 2m10s") {
 		t.Error("the wait is not shown")
 	}
+	c.post("/scenarios/S-09/attempts", nil)
+	if _, body, _ = c.do(http.MethodGet, "/scenarios/S-09", "", ""); !strings.Contains(body, "not before the first") {
+		t.Error("the step does not say where the pause goes")
+	}
 }
 
 func TestQ2(t *testing.T) {
@@ -434,6 +438,9 @@ func TestRestart(t *testing.T) {
 	if !strings.Contains(body, "/exchanges/"+x.ID+"/restart") {
 		t.Error("no way to restart in the page")
 	}
+	if !strings.Contains(body, "start the scenario again") {
+		t.Error("the page does not say when a restart is not enough")
+	}
 	if code, _, h := c.post("/exchanges/"+x.ID+"/restart", url.Values{"scenario": {"S-03"}}); code != http.StatusSeeOther || h.Get("Location") != "/scenarios/S-03" {
 		t.Errorf("restart: %d", code)
 	}
@@ -494,5 +501,20 @@ func TestMetadata(t *testing.T) {
 	c := setup(t)
 	if code, body, _ := c.do(http.MethodGet, "/saml/metadata", "", ""); code != http.StatusOK || !strings.Contains(body, c.base+"/saml/acs") {
 		t.Errorf("%d %s", code, body)
+	}
+}
+
+func TestStateOfAnExchange(t *testing.T) {
+	refused := &suite.Observation{Refusal: "wrong audience"}
+	for want, x := range map[string]*suite.Exchange{
+		"not started": {},
+		"waiting":     {Sent: clock},
+		"refused":     {Sent: clock, Response: refused, Answers: &suite.Answers{StillTrying: &yes}},
+		"abandoned":   {Sent: clock, Response: refused, Answers: &suite.Answers{StillTrying: &no, WayOut: &no}},
+		"received":    {Sent: clock, Response: arrived},
+	} {
+		if got := state(x); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
 	}
 }

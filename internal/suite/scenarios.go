@@ -124,7 +124,7 @@ var Scenarios = []*Scenario{
 		ID: "S-09", Title: "Time of the first factor",
 		Covers:        []string{"R-4.2.4-a", "R-4.2.4.2-a"},
 		Preconditions: "D-1, D-4; fresh. The login page allows a pause of *W* between factors",
-		Browser:       "as G, enter the password, wait *W*, then complete the second factor at once",
+		Browser:       "as G, enter the password at once, wait *W*, then complete the second factor at once",
 		Needs:         []string{"D-1", "D-4"},
 		User:          "G",
 		Steps:         []Step{{Request: General, Do: gen, Pause: true}},

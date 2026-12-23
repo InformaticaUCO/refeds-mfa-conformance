@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"maps"
 	"net/url"
 	"slices"
@@ -55,6 +56,8 @@ type tester struct {
 	do      [][]suite.Factor              // instead of what the scenario says
 	noPause bool                          // ignores the wait of S-09
 	answer  func(i int, a *suite.Answers) // changes the answers
+	lose    int                           // the exchange, from 1, whose first response is lost, so that it is restarted
+	lost    []suite.Factor                // what is completed in the lost login
 }
 
 // drive runs a scenario as the tester would, and returns its part of the report.
@@ -75,6 +78,16 @@ func drive(t *testing.T, r *Run, idp *fakeidp.IdP, id string, who tester) suite.
 		if who.do != nil {
 			do = who.do[i]
 		}
+		if who.lose == i+1 {
+			idp.SignIn(req.Redirect, who.lost, 0)
+			idp.Clock.Advance(5 * time.Minute)
+			if err := r.Restart(a.Exchanges[i].ID); err != nil {
+				t.Fatal(err)
+			}
+			if req, err = r.Begin(a.Exchanges[i].ID); err != nil {
+				t.Fatal(err)
+			}
+		}
 		pause := time.Duration(0)
 		if step.Pause && !who.noPause {
 			pause = r.settings.Wait()
@@ -84,8 +97,11 @@ func drive(t *testing.T, r *Run, idp *fakeidp.IdP, id string, who tester) suite.
 		if login.NoResponse {
 			no := false
 			ans.StillTrying, ans.WayOut = &no, &no
-		} else if _, _, err := r.Receive(relay, msg); err != nil {
+		} else if _, why, err := r.Receive(relay, msg); err != nil {
 			t.Fatal(err)
+		} else if why != "" {
+			yes := true
+			ans.StillTrying = &yes
 		}
 		if who.answer != nil {
 			who.answer(i, &ans)
@@ -169,11 +185,12 @@ func TestWholeRunOfConformingIdP(t *testing.T) {
 		notJudged []string
 	}{
 		"all":      {d: all, scenarios: 20},
-		"no PHR":   {d: noPHR, scenarios: 11, na: []string{"R-4.1-c", "R-4.2.2.1-b", "R-4.2.2.1-c", "R-4.2.2.2-a", "R-4.2.3.1-a", "R-4.2.4-b"}},
+		"no PHR":   {d: noPHR, scenarios: 11, na: []string{"R-3.5-a", "R-3.5-b", "R-3.5-c", "R-4.1-c", "R-4.1-d", "R-4.2.2.1-b", "R-4.2.2.1-c", "R-4.2.2.2-a", "R-4.2.3.1-a", "R-4.2.4-b"}},
 		"only PHR": {d: onlyPH, scenarios: 13, na: []string{"R-4.2.2.1-a", "R-4.2.4-b"}},
 		"no MFA": {scenarios: 5, na: []string{
-			"R-4.1-a", "R-4.1-c", "R-4.2.2.1-a", "R-4.2.2.1-b", "R-4.2.2.1-c", "R-4.2.2.2-a", "R-4.2.3.1-a", "R-4.2.3.2-a",
-			"R-4.2.3.2-b", "R-4.2.3.2-c", "R-4.2.4-a", "R-4.2.4-b", "R-4.2.4.1-a", "R-4.2.4.2-a", "R-4.2.4.4-a", "R-4.3-a", "R-4.3-c", "R-4.3-e",
+			"R-3.1-a", "R-3.2-a", "R-3.2-b", "R-3.2-c", "R-3.2-d", "R-3.4-a", "R-3.5-a", "R-3.5-b", "R-3.5-c",
+			"R-4.1-a", "R-4.1-b", "R-4.1-c", "R-4.1-d", "R-4.2.2.1-a", "R-4.2.2.1-b", "R-4.2.2.1-c", "R-4.2.2.2-a", "R-4.2.3.1-a", "R-4.2.3.2-a",
+			"R-4.2.3.2-b", "R-4.2.3.2-c", "R-4.2.4-a", "R-4.2.4-b", "R-4.2.4.1-a", "R-4.2.4.2-a", "R-4.2.4.3-a", "R-4.2.4.4-a", "R-4.3-a", "R-4.3-c", "R-4.3-e",
 		}, notJudged: []string{"R-4.2.5-a", "R-4.3-f"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -578,6 +595,92 @@ func TestNotJudged(t *testing.T) {
 	}
 }
 
+// What was completed in a login whose response was lost still counts for the IdP, but nobody told the suite.
+func TestLostLogin(t *testing.T) {
+	const restarted = "it was restarted"
+	for _, tt := range []struct {
+		scenario string
+		lose     int
+		lost     []suite.Factor
+		decide   func(*fakeidp.Login)
+		why      string
+		want     map[string]suite.Outcome
+	}{
+		{scenario: "S-10", lose: 2, lost: []suite.Factor{suite.SecondFactor}, why: restarted},
+		{scenario: "S-11", lose: 2, lost: []suite.Factor{suite.PHRFactor}, why: restarted},
+		{scenario: "S-12", lose: 2, lost: []suite.Factor{suite.PHRFactor}, why: restarted},
+		{scenario: "S-14", lose: 2, why: restarted},
+		{scenario: "S-03", lose: 1, lost: []suite.Factor{suite.Password}, why: restarted},
+		{scenario: "S-08", lose: 1, lost: []suite.Factor{suite.Password}, why: restarted},
+		{scenario: "S-04", lose: 1, lost: []suite.Factor{suite.Password, suite.SecondFactor}, why: restarted},
+		// The IdP asked again for all that matters.
+		{scenario: "S-03", lose: 1, want: map[string]suite.Outcome{"R-4.2.2.1-a": suite.Met, "R-4.2.4-a": suite.Met}},
+		{scenario: "S-10", lose: 2, want: map[string]suite.Outcome{"R-4.2.2.1-a": suite.Met, "R-4.2.4-a": suite.Met}},
+		{scenario: "S-11", lose: 2, want: map[string]suite.Outcome{"R-4.2.3.1-a": suite.Met, "R-4.2.2.2-a": suite.Met}},
+		{scenario: "S-13", lose: 2, want: map[string]suite.Outcome{"R-4.2.3.1-a": suite.Met, "R-4.2.2.2-b": suite.Met}},
+		{scenario: "S-11", lose: 2, decide: assert(single), want: map[string]suite.Outcome{"R-4.2.2.2-a": suite.NotMet}},
+	} {
+		t.Run(fmt.Sprintf("%s %v", tt.scenario, tt.lost), func(t *testing.T) {
+			r, idp := setup(t, all)
+			idp.Decide = tt.decide
+			s := drive(t, r, idp, tt.scenario, tester{lose: tt.lose, lost: tt.lost})
+			got := outcomes(s)
+			for e, o := range got {
+				if (o == suite.NotMet || o == suite.Departs) && tt.want[e] != o {
+					t.Errorf("%s: %s: %+v", e, o, s.Verdicts)
+				}
+			}
+			for e, o := range tt.want {
+				if got[e] != o {
+					t.Errorf("%s: %q, want %q", e, got[e], o)
+				}
+			}
+			if why := strings.Join(s.NotJudged, "; "); !strings.Contains(why, tt.why) || tt.why == "" && why != "" {
+				t.Errorf("not judged: %q", why)
+			}
+		})
+	}
+}
+
+// Whatever the user completes, and whatever login is lost, a conforming IdP fails nothing.
+func TestOperatorMistakesAreNoBreach(t *testing.T) {
+	sets := [][]suite.Factor{nil, {suite.Password}, {suite.SecondFactor}, {suite.Password, suite.SecondFactor}, {suite.Password, suite.PHRFactor}, suite.Factors}
+	for _, sc := range suite.Scenarios {
+		if len(sc.Steps) == 0 {
+			continue
+		}
+		t.Run(sc.ID, func(t *testing.T) {
+			r, idp := setup(t, all)
+			for _, last := range sets {
+				if len(last) == 1 && last[0] == suite.SecondFactor {
+					continue // the fake IdP goes on after a declined password, which is a breach
+				}
+				do := [][]suite.Factor{last}
+				if len(sc.Steps) > 1 {
+					do = [][]suite.Factor{sc.Steps[0].Do, last}
+				}
+				for lose := range len(sc.Steps) + 1 {
+					for _, lost := range sets {
+						if lose == 0 && len(lost) > 0 {
+							continue
+						}
+						idp.FreshBrowser()
+						s := drive(t, r, idp, sc.ID, tester{do: do, lose: lose, lost: lost})
+						for e, o := range outcomes(s) {
+							if o == suite.NotMet || o == suite.Departs {
+								t.Errorf("completed %v, lost %d %v: %s %s: %+v", do, lose, lost, e, o, s.Verdicts)
+							}
+						}
+						if err := r.Reset(); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestPrecedenceAndWarnings(t *testing.T) {
 	r, idp := setup(t, noPHR)
 	drive(t, r, idp, "S-03", tester{})
@@ -761,6 +864,58 @@ func TestRefusedMessageDoesNotEndTheExchange(t *testing.T) {
 	}
 }
 
+// A refused message is no response: Q-2 is due, early answers are not final and the exchange can be abandoned.
+func TestAnswersAfterARefusedMessage(t *testing.T) {
+	yes, no := true, false
+	pw := []suite.Factor{suite.Password}
+	refused := func(scenario string) (r *Run, idp *fakeidp.IdP, id, redirect string) {
+		r, idp = setup(t, all)
+		id, _, redirect = begin(t, r, scenario)
+		if _, why, err := r.Receive(id, "bm8="); err != nil || why == "" {
+			t.Fatalf("%q %v", why, err)
+		}
+		return r, idp, id, redirect
+	}
+
+	r, idp, id, redirect := refused("S-03")
+	if err := r.Answer(id, suite.Answers{Asked: pw, Completed: pw}); !errors.Is(err, ErrInput) {
+		t.Errorf("Q-2 not answered: %v", err)
+	}
+	if err := r.Answer(id, suite.Answers{Asked: pw, Completed: pw, StillTrying: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	_, msg, _ := idp.SignIn(redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	if _, why, err := r.Receive(id, msg); err != nil || why != "" {
+		t.Fatalf("%q %v", why, err)
+	}
+	if s := scenario(r.Report(), "S-03"); len(s.Verdicts) > 0 || !strings.Contains(strings.Join(s.NotJudged, " "), "confirm or correct") {
+		t.Errorf("early answers: %+v", s)
+	}
+
+	// An earlier version of the suite saved them without Q-2.
+	r, idp, id, redirect = refused("S-03")
+	r.attempts[0].Exchanges[0].Answers = &suite.Answers{Asked: pw, Completed: pw}
+	_, msg, _ = idp.SignIn(redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	if _, why, err := r.Receive(id, msg); err != nil || why != "" {
+		t.Fatalf("%q %v", why, err)
+	}
+	if s := scenario(r.Report(), "S-03"); len(s.Verdicts) > 0 {
+		t.Errorf("early answers in an old file: %+v", s)
+	}
+
+	r, _, id, _ = refused("S-04")
+	if err := r.Answer(id, suite.Answers{Asked: pw, Completed: pw, StillTrying: &no, WayOut: &no}); err != nil {
+		t.Fatal(err)
+	}
+	s := scenario(r.Report(), "S-04")
+	if x, _, _ := r.Exchange(id); !x.Finished() || outcomes(s)["R-4.2.2.1-d"] != suite.NotMet || len(s.NotJudged) > 0 {
+		t.Errorf("stranded: %+v", s)
+	}
+	if x := s.Exchanges[0]; x.Response == nil || x.Response.Refusal == "" || !strings.Contains(strings.Join(s.Notes, " "), "refused") {
+		t.Errorf("the refused message is evidence too: %+v %q", x, s.Notes)
+	}
+}
+
 // The answer to a request that was restarted is refused, and the new one still works.
 func TestLateAnswerAfterRestart(t *testing.T) {
 	r, idp := setup(t, all)
@@ -832,7 +987,8 @@ func TestAnonymousMessageDecidesNothing(t *testing.T) {
 		if _, _, err := r.Receive(id, base64.StdEncoding.EncodeToString([]byte(msg))); err != nil {
 			t.Fatal(err)
 		}
-		if err := r.Answer(id, suite.Answers{Asked: []suite.Factor{suite.Password}, Completed: []suite.Factor{suite.Password}}); err != nil {
+		yes := true
+		if err := r.Answer(id, suite.Answers{Asked: []suite.Factor{suite.Password}, Completed: []suite.Factor{suite.Password}, StillTrying: &yes}); err != nil {
 			t.Fatal(err)
 		}
 		if s := scenario(r.Report(), "S-04"); len(s.Verdicts) > 0 || len(s.NotJudged) == 0 {

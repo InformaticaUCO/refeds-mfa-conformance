@@ -250,6 +250,8 @@ func TestAnswersFromBeforeTheResponse(t *testing.T) {
 		{"refused response", "S-03", []*Exchange{x(0, &Observation{Refusal: "wrong audience"}, trying)}, false, []string{"exchange 1: response refused: wrong audience"}},
 		{"no response", "S-03", []*Exchange{x(0, nil, trying)}, false, []string{"exchange 1: no response yet"}},
 		{"abandoned", "S-04", []*Exchange{x(0, nil, Answers{Asked: pw, Completed: pw, StillTrying: &no, WayOut: &no})}, true, nil},
+		{"abandoned after a refused message", "S-04", []*Exchange{x(0, &Observation{Refusal: "wrong audience"}, Answers{Asked: pw, Completed: pw, StillTrying: &no, WayOut: &no})}, true, nil},
+		{"way out not taken after a refused message", "S-04", []*Exchange{x(0, &Observation{Refusal: "wrong audience"}, Answers{Asked: pw, Completed: pw, StillTrying: &no, WayOut: &yes})}, false, []string{"exchange 1: the tester stopped although the IdP offered a way forward or back"}},
 		{"later exchange", "S-14", []*Exchange{x(0, g, trying), x(1, g, Answers{Asked: nothing})}, false, []string{early}},
 		{"later exchange that fails by itself", "S-14", []*Exchange{x(0, g, trying), x(1, assertion(at(0, 0), GeneralID+"/"), Answers{Asked: nothing})}, true, []string{early}},
 		{"earlier exchange", "S-14", []*Exchange{x(0, g, Answers{Asked: gen, Completed: gen}), x(1, g, trying)}, false, []string{strings.Replace(early, "1", "2", 1)}},
@@ -287,6 +289,119 @@ func TestEvidenceNeedsConfirmedAnswers(t *testing.T) {
 		if len(r.Warnings) != 1 {
 			t.Errorf("%s: the identifier of the later exchange contradicts D-2 anyway: %q", name, r.Warnings)
 		}
+	}
+}
+
+// If the tester cancels at the password, no factor was bypassed.
+func TestNothingCompleted(t *testing.T) {
+	const nothingDone = "the tester completed nothing"
+	no, g := failure(StatusNoAuthnContext), assertion(at(0, 0), GeneralID)
+	unjudged, met := map[string]Outcome{"R-4.2.2.3-a": NotJudged}, map[string]Outcome{"R-4.2.2.3-a": Met}
+	cancelled := func(o *Observation) []turn { return []turn{{pwAgain, nil, o, 0, 0}} }
+	atOnce := []turn{{nothing, nil, no, 0, 0}}
+	check(t, []judged{
+		{name: "cancelled", id: "S-04", turns: cancelled(no), why: nothingDone, want: unjudged, quiet: true},
+		{name: "cancelled", id: "S-07", turns: cancelled(no), why: nothingDone, want: unjudged, quiet: true},
+		{name: "cancelled", id: "S-19", turns: cancelled(no), why: nothingDone, want: unjudged, quiet: true},
+		{name: "cancelled", id: "S-20", turns: cancelled(no), why: nothingDone, want: unjudged, quiet: true},
+		{name: "cancelled and stranded", id: "S-20", turns: cancelled(nil), why: nothingDone, want: unjudged, quiet: true, fails: []string{"R-4.2.2.1-d"}},
+		{name: "cancelled, identifier asserted", id: "S-04", turns: cancelled(g), fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}},
+		{name: "IdP without MFA, error at once", id: "S-04", turns: atOnce, want: met},
+		{name: "IdP without MFA, error at once", id: "S-07", turns: atOnce, want: met},
+		{name: "IdP without MFA, error after the password", id: "S-04", turns: []turn{{pwAgain, pwAgain, no, 0, 0}}, want: met},
+		{name: "stranded after the password", id: "S-20", turns: []turn{{gen, pwAgain, nil, 0, 0}}, want: met, fails: []string{"R-4.2.2.1-d"}},
+	})
+}
+
+// After a restart, a time outside the exchange may be that of the lost login.
+func TestTimesAfterARestart(t *testing.T) {
+	x := func(n int, r Request, asked []Factor, o *Observation, restarted bool) *Exchange {
+		o.IssueInstant = at(n, 5*time.Minute)
+		return &Exchange{Request: r, Sent: at(n, 0), Received: at(n, 5*time.Minute), Restarted: restarted, Response: o, Answers: &Answers{Asked: asked, Completed: asked}}
+	}
+	early := func() *Observation { return assertion(at(0, -5*time.Minute), GeneralID) }
+	for _, restarted := range []bool{false, true} {
+		for id, xs := range map[string][]*Exchange{
+			"S-03": {x(0, General, gen, early(), restarted)},
+			"S-09": {x(0, General, gen, early(), restarted)},
+			"S-10": {x(0, None, pw, assertion(at(0, 0), passOnly), restarted), x(1, General, secondF, early(), false)},
+		} {
+			r := Find(id).Judge(minute, xs)
+			if departs := outcome(r, "R-4.2.4-a") == Departs; departs == restarted || strings.Contains(strings.Join(r.Pending, " "), "the lost login") != restarted {
+				t.Errorf("%s, restarted %v: %+v %q", id, restarted, r.Verdicts, r.Pending)
+			}
+		}
+	}
+}
+
+// A second factor alone at first: there was a session, or the authenticator does both factors.
+func TestSecondFactorAlone(t *testing.T) {
+	const alone = "only a second factor was completed"
+	g, p := assertion(at(0, 5*time.Second), GeneralID), assertion(at(0, 5*time.Second), PHRID)
+	single := assertion(at(0, 5*time.Second), passOnly)
+	first := func(asked []Factor, o *Observation) []turn { return []turn{{asked, secondF, o, 0, 0}} }
+	check(t, []judged{
+		{name: "identifier", id: "S-03", turns: first(secondF, g), why: alone, quiet: true, want: map[string]Outcome{"R-4.1-a": Met}},
+		{name: "identifier", id: "S-02", turns: first(secondF, g), why: alone, quiet: true},
+		{name: "identifier", id: "S-04", turns: first(secondF, g), why: alone, quiet: true},
+		{name: "identifier", id: "S-07", turns: first(secondF, g), why: alone, quiet: true},
+		{name: "PHR identifier", id: "S-06", turns: first(secondF, p), why: alone, quiet: true},
+		{name: "then a step-up", id: "S-10", turns: append(first(secondF, single), turn{nothing, nil, g, 0, 0}), why: alone, quiet: true},
+		// Whatever was performed, these are wrong.
+		{name: "no identifier", id: "S-03", turns: first(secondF, single), why: notFollowed, fails: []string{"R-4.2.2.1-d"}},
+		{name: "General for PHR", id: "S-06", turns: first(secondF, g), fails: []string{"R-4.2.2.2-b"}},
+		{name: "assertion for an unknown value", id: "S-21", turns: first(secondF, single), fails: []string{"R-4.2.6-a"}},
+		{name: "stranded", id: "S-04", turns: first(secondF, nil), fails: []string{"R-4.2.2.1-d"}},
+		{name: "error", id: "S-04", turns: first(secondF, failure(StatusNoAuthnContext)), want: map[string]Outcome{"R-4.2.2.1-d": Met}},
+		{name: "password asked for and declined", id: "S-04", turns: first(gen, g), fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}},
+	})
+}
+
+// An alternative that the user did not choose is not a second factor asked for.
+func TestUnusedAlternative(t *testing.T) {
+	g, p := assertion(at(0, 5*time.Second), GeneralID), assertion(at(0, 5*time.Second), PHRID)
+	either := []Factor{Password, PHRFactor}
+	s18 := func(choice bool, asked, done []Factor, o *Observation) *Attempt {
+		return &Attempt{Scenario: "S-18", Exchanges: []*Exchange{
+			{Request: None, Sent: at(0, 0), Received: at(0, 20*time.Second), Response: assertion(at(0, 5*time.Second), passOnly), Answers: &Answers{Asked: pw, Completed: pw}},
+			{Request: General, Sent: at(1, 0), Received: at(1, 20*time.Second), Response: o, Answers: &Answers{Asked: asked, Completed: done, Choice: choice}},
+		}}
+	}
+	for _, tt := range []struct {
+		name  string
+		a     *Attempt
+		want  Outcome // of R-4.2.2.1-a
+		fails []string
+		why   string
+		warns bool
+	}{
+		{"password chosen", s18(true, either, pw, g), Met, nil, "password was asked for again", false},
+		{"password chosen, no identifier", s18(true, either, pw, assertion(at(1, 0), passOnly)), NotJudged, []string{"R-4.2.2.1-d"}, "", false},
+		{"declined, not an alternative", s18(false, either, pw, g), NotJudged, []string{"R-4.2.2.1-d"}, "no factor was skipped", true},
+		{"nothing chosen", s18(true, []Factor{SecondFactor, PHRFactor}, nil, g), NotJudged, []string{"R-4.2.2.1-d"}, "no factor was skipped", true},
+		{"unclear what was the alternative", s18(true, Factors, pw, g), NotJudged, nil, "do not tell whether a second factor was asked for", false},
+		{"second factor completed", s18(true, Factors, gen, g), Met, nil, "no factor was skipped", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rep := reportOf(minute.Declarations, tt.a)
+			r := Find("S-18").Judge(minute, tt.a.Exchanges)
+			if got := failures(r); !slices.Equal(got, tt.fails) {
+				t.Errorf("failed %v, want %v", got, tt.fails)
+			}
+			if o := outcome(r, "R-4.2.2.1-a"); o != tt.want {
+				t.Errorf("R-4.2.2.1-a: %s", o)
+			}
+			if why := strings.Join(r.Pending, "; "); !strings.Contains(why, tt.why) || tt.why == "" && why != "" {
+				t.Errorf("not judged: %q", why)
+			}
+			if len(rep.Warnings) > 0 != tt.warns {
+				t.Errorf("warnings %q", rep.Warnings)
+			}
+		})
+	}
+	x := Exchange{Request: PHR, Sent: at(0, 0), Received: at(0, 20*time.Second), Response: p, Answers: &Answers{Asked: either, Completed: pw, Choice: true}}
+	if f := failures(Find("S-19").Judge(minute, []*Exchange{&x})); !slices.Equal(f, []string{"R-4.2.2.2-b", "R-4.2.2.3-a"}) {
+		t.Errorf("S-19: the device replaced the authenticator, but failed %v", f)
 	}
 }
 
@@ -368,6 +483,23 @@ func TestTimes(t *testing.T) {
 	})
 }
 
+// The suite cannot see where the pause was, so a late time in S-09 says what else can explain it.
+func TestLateTimeInS09(t *testing.T) {
+	for name, tt := range map[string]struct {
+		at    time.Duration
+		doubt bool
+	}{"late": {5 * time.Minute, true}, "before the exchange": {-time.Hour, false}} {
+		r := play(t, "S-09", turn{gen, gen, assertion(at(0, tt.at), GeneralID), 5 * time.Minute, 0})
+		v := byRule(r, "S-09")
+		if len(v) != 2 || v[0].Outcome != Departs || strings.Contains(v[0].Reason, "unless the pause was before the password") != tt.doubt {
+			t.Errorf("%s: %+v", name, v)
+		}
+	}
+	if b := Find("S-09").Browser; !strings.Contains(b, "enter the password at once") {
+		t.Errorf("the instruction does not say where the pause goes: %q", b)
+	}
+}
+
 func TestVerdictsKeepTheirOrder(t *testing.T) {
 	x := turn{res, res, assertion(at(0, 0), GeneralID+"/", PHRID+"/"), 0, 0}
 	first := play(t, "S-05", x)
@@ -420,6 +552,53 @@ func TestContradictedDeclarations(t *testing.T) {
 	r = reportOf(Declarations{PHR: true}, a(GeneralID))
 	if len(r.Warnings) > 0 || entryIn(r, "R-4.2.2.1-a").Outcome != NotApplicable {
 		t.Errorf("General identifier with D-2 is no contradiction: %q", r.Warnings)
+	}
+}
+
+// Withdrawing a declaration, or raising the tolerance, leaves an attempt out, but not in silence.
+func TestAttemptLeftOutWithABreach(t *testing.T) {
+	x := func(n int, r Request, factors []Factor, o *Observation) *Exchange {
+		return &Exchange{Request: r, Sent: at(n, 0), Received: at(n, time.Second), Response: o, Answers: &Answers{Asked: factors, Completed: factors}}
+	}
+	s08 := func(refs ...string) *Attempt {
+		return &Attempt{Scenario: "S-08", Exchanges: []*Exchange{x(0, PHR, res, assertion(at(0, 0), refs...))}}
+	}
+	forced := x(1, General, gen, assertion(at(1, 0), passOnly))
+	forced.ForceAuthn = true
+	g := assertion(at(0, 0), GeneralID)
+	s18 := &Attempt{Scenario: "S-18", Exchanges: []*Exchange{x(0, None, pw, assertion(at(0, 0), passOnly)), x(1, General, secondF, g)}}
+	general, onlyPHR := Declarations{General: true, UserG: true}, Declarations{PHR: true, UserP: true}
+	for _, tt := range []struct {
+		name      string
+		d         Declarations
+		tolerance time.Duration
+		attempts  []*Attempt
+		want      []string // each in its warning
+		entry     string
+		outcome   Outcome
+	}{
+		{"breach with the identifier", general, time.Minute, []*Attempt{s08(PHRID, passOnly)}, []string{"D-2 says", "S-08: the last attempt is left out"}, "R-4.2.2.2-a", NotJudged},
+		{"breach without it", general, time.Minute, []*Attempt{s08(passOnly)}, []string{"“not met” in R-4.2.2.2-a. To judge it, declare D-2, D-5 again"}, "R-4.2.2.2-a", NotApplicable},
+		{"no breach", general, time.Minute, []*Attempt{s08(PHRID)}, []string{"D-2 says"}, "R-4.2.2.2-a", NotJudged},
+		{"other requests", onlyPHR, time.Minute, []*Attempt{{Scenario: "S-17", Exchanges: []*Exchange{x(0, General, gen, g), forced}}}, []string{"S-17: the last attempt is left out"}, "R-4.2.2.1-a", NotApplicable},
+		{"longer wait", general, time.Hour, []*Attempt{{Scenario: "S-10", Exchanges: []*Exchange{x(0, None, pw, assertion(at(0, 0), passOnly)), x(1, General, secondF, assertion(at(1, 0), passOnly))}}}, []string{"“not met” in R-4.2.2.1-a. To judge it, repeat the scenario"}, "R-4.2.2.1-a", NotJudged},
+		{"replaced", general, time.Minute, []*Attempt{s08(PHRID, passOnly), {Scenario: "S-08", Exchanges: []*Exchange{{Request: PHR}}}}, nil, "R-4.2.2.2-a", NotApplicable},
+		{"D-3 is not declared", general, time.Minute, []*Attempt{s18}, nil, "R-4.2.4-b", NotApplicable},
+		{"counted", minute.Declarations, time.Minute, []*Attempt{s08(PHRID, passOnly)}, nil, "R-4.2.2.2-a", NotMet},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := NewReport(Settings{Declarations: tt.d, Tolerance: tt.tolerance}, "idp", tt.attempts, start)
+			ok := len(r.Warnings) == len(tt.want)
+			for i := range tt.want {
+				ok = ok && strings.Contains(r.Warnings[i], tt.want[i])
+			}
+			if !ok {
+				t.Errorf("warnings %q, want %q", r.Warnings, tt.want)
+			}
+			if o := entryIn(r, tt.entry).Outcome; o != tt.outcome {
+				t.Errorf("%s: %q, want %q", tt.entry, o, tt.outcome)
+			}
+		})
 	}
 }
 
@@ -532,6 +711,51 @@ func TestSeveralStatements(t *testing.T) {
 	}
 }
 
+// A right time in one statement does not excuse a wrong one in another.
+func TestEveryStatementHasItsTimeChecked(t *testing.T) {
+	const old = -time.Hour
+	both := func(n int, a, b time.Duration, id string) *Observation {
+		o := assertion(at(n, a), id)
+		o.Statements = append(o.Statements, assertion(at(n, b), id).Statements...)
+		return o
+	}
+	single := turn{pw, pw, assertion(at(0, 5*time.Second), passOnly), 0, 0}
+	five := 5 * time.Minute
+	for name, tt := range map[string]struct {
+		id    string
+		first []turn
+		last  turn // without the response
+		good  time.Duration
+		ref   string
+		n     int
+		bad   Outcome
+	}{
+		"S-03": {"S-03", nil, turn{asked: gen, done: gen}, 5 * time.Second, GeneralID, 0, Departs},
+		"S-08": {"S-08", nil, turn{asked: res, done: res}, 5 * time.Second, PHRID, 0, Departs},
+		"S-09": {"S-09", nil, turn{asked: gen, done: gen, last: five}, 0, GeneralID, 0, Departs},
+		"S-10": {"S-10", []turn{single}, turn{asked: secondF, done: secondF}, -10 * time.Minute, GeneralID, 1, Departs},
+		"S-18": {"S-18", []turn{single}, turn{asked: nothing}, -10 * time.Minute, GeneralID, 1, Recorded},
+	} {
+		play := func(a, b time.Duration) Outcome {
+			last := tt.last
+			last.o = both(tt.n, a, b, tt.ref)
+			return outcome(play(t, tt.id, append(slices.Clone(tt.first), last)...), "R-4.2.4-a")
+		}
+		if o := play(tt.good, tt.good); o != Met {
+			t.Errorf("%s: both right: %s", name, o)
+		}
+		for _, o := range []Outcome{play(tt.good, tt.good+old), play(tt.good+old, tt.good)} {
+			if o != tt.bad {
+				t.Errorf("%s: one is old: %s", name, o)
+			}
+		}
+	}
+	late := turn{nothing, nil, both(1, -10*time.Minute, 0, GeneralID), 0, 0}
+	if r := play(t, "S-18", single, late); outcome(r, "R-4.2.4-b") != Departs {
+		t.Errorf("S-18, one from the second exchange: %+v", r.Verdicts)
+	}
+}
+
 func TestTimesThatCannotBeCompared(t *testing.T) {
 	good, bad := assertion(at(0, 5*time.Second), GeneralID), assertion(at(0, 5*time.Second), GeneralID)
 	bad.Statements[0].Instant = nil
@@ -603,6 +827,26 @@ func TestManualAnswers(t *testing.T) {
 		}
 		if got := entryIn(r, "R-3.1-a").Answers; len(got) > 0 {
 			t.Errorf("R-3.1-a: %q", got)
+		}
+	}
+}
+
+// The declarations decide on the manual checks too, once corrected by what the IdP asserted.
+func TestManualChecksThatDoNotApply(t *testing.T) {
+	a := &Attempt{Scenario: "S-02", Exchanges: []*Exchange{{Request: None, Sent: at(0, 0), Received: at(0, time.Second), Response: assertion(at(0, 0), PHRID), Answers: &Answers{Asked: pw, Completed: pw}}}}
+	for _, tt := range []struct {
+		d                      Declarations
+		attempts               []*Attempt
+		anyMFA, phr, generally Outcome // of R-3.1-a, R-3.5-a and R-4.2.5-b
+	}{
+		{Declarations{General: true, PHR: true}, nil, Manual, Manual, Manual},
+		{Declarations{General: true}, nil, Manual, NotApplicable, Manual},
+		{Declarations{}, nil, NotApplicable, NotApplicable, Manual},
+		{Declarations{}, []*Attempt{a}, Manual, Manual, Manual},
+	} {
+		r := NewReport(Settings{Declarations: tt.d, Tolerance: time.Minute}, "idp", tt.attempts, start)
+		if a, b, c := entryIn(r, "R-3.1-a").Outcome, entryIn(r, "R-3.5-a").Outcome, entryIn(r, "R-4.2.5-b").Outcome; a != tt.anyMFA || b != tt.phr || c != tt.generally {
+			t.Errorf("%+v: %s, %s, %s", tt.d, a, b, c)
 		}
 	}
 }
