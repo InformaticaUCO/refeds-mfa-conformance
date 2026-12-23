@@ -3,6 +3,7 @@
 <h1>{{.S.ID}} {{.S.Title}}</h1>
 <dl>
 <dt><strong>Before</strong></dt><dd>{{.S.Preconditions}}</dd>
+<dd><small>Fresh: a browser without cookies of the IdP. D-n: the declarations in the configuration.</small></dd>
 <dt><strong>In the browser of the user</strong></dt><dd>{{.S.Browser}}</dd>
 <dt><strong>Covers</strong></dt><dd>{{join .S.Covers}}</dd>
 </dl>
