@@ -2,7 +2,8 @@
 
 Every obligation in sections 3 and 4 of the profile, taken only from the copy in
 [`spec/REFEDS-mfa-profile-2.0.md`](../spec/REFEDS-mfa-profile-2.0.md). Sections 1 and 2 and the appendices are
-informative and create no requirement. Quotes are © REFEDS,
+informative and create no requirement. The decisions under [Ambiguities](#ambiguities) also draw on the
+REFEDS practitioner’s guide, which is informative and not in this repository. Quotes are © REFEDS,
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 - [How to read an entry](#how-to-read-an-entry)
@@ -16,7 +17,7 @@ informative and create no requirement. Quotes are © REFEDS,
 ## How to read an entry
 
 - **Identifier**: section plus a letter. A clause with several obligations has several entries.
-- **Level**: the RFC 2119 keyword, or *Declarative* for a normative sentence without one.
+- **Level**: the RFC 2119 keyword, or *Declarative* for a normative sentence without one. A decision can change it; the entry says so.
 - **Binds**: IdP, SP, both or deployer. “IdP” includes the OP and “SP” the RP, as in the profile.
 - **Quote**: literal; “[…]” marks omitted text.
 - **Observable**: whether an SP can see it in the SAML exchange, once the precondition holds.
@@ -30,9 +31,9 @@ informative and create no requirement. Quotes are © REFEDS,
 
 | Level | Entries | In | Manual check | Out |
 |---|---|---|---|---|
-| MUST | 24 | 12 | 5 | 7 |
+| MUST | 23 | 12 | 5 | 6 |
 | MUST NOT | 2 | 1 | 1 | 0 |
-| SHOULD | 14 | 5 | 4 | 5 |
+| SHOULD | 15 | 5 | 4 | 6 |
 | SHOULD NOT | 1 | 1 | 0 | 0 |
 | MAY | 2 | 1 | 1 | 0 |
 | Declarative | 17 | 8 | 6 | 3 |
@@ -145,6 +146,7 @@ informative and create no requirement. Quotes are © REFEDS,
 - **Observable**: No. It is a property of the factor.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 
 #### R-3.5-b
 
@@ -156,6 +158,7 @@ informative and create no requirement. Quotes are © REFEDS,
 - **Observable**: No. It is a property of the factor.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 
 #### R-3.5-c
 
@@ -167,6 +170,7 @@ informative and create no requirement. Quotes are © REFEDS,
 - **Observable**: No. The SP sees the claim (R-4.1-c), not whether the event qualifies.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-16](#a-16)
 
 ## Section 4: signalling
@@ -206,6 +210,7 @@ informative and create no requirement. Quotes are © REFEDS,
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion; in the request, in the same element of `<RequestedAuthnContext>`.
 - **Precondition**: The IdP signals Phishing-Resistant MFA in an assertion. When it has to is set by §4.2.2.
 - **Scope**: In
+- **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-12](#a-12), [A-20](#a-20)
 
 #### R-4.1-d
@@ -218,6 +223,7 @@ informative and create no requirement. Quotes are © REFEDS,
 - **Observable**: No. The identifier is visible, but a true and a false claim look the same.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 
 ### §4.2.1 SP/RP Request Requirements
 
@@ -276,8 +282,8 @@ informative and create no requirement. Quotes are © REFEDS,
 - **Section**: 4.2.2.1
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion.
-- **Precondition**: The SP requested General MFA. The user completed General MFA without a phishing-resistant factor.
+- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the General MFA identifier and no other.
+- **Precondition**: The SP requested only General MFA. The user completed General MFA without a phishing-resistant factor.
 - **Scope**: In
 - **Ambiguities**: [A-8](#a-8), [A-13](#a-13), [A-15](#a-15), [A-17](#a-17)
 
@@ -289,8 +295,9 @@ informative and create no requirement. Quotes are © REFEDS,
 - **Level**: MUST
 - **Binds**: IdP
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the General MFA identifier is present.
-- **Precondition**: The SP requested General MFA. The user completed Phishing-Resistant MFA.
+- **Precondition**: The SP requested only General MFA. The user completed Phishing-Resistant MFA.
 - **Scope**: In
+- **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-13](#a-13)
 
 #### R-4.2.2.1-c
@@ -303,6 +310,7 @@ informative and create no requirement. Quotes are © REFEDS,
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: no other identifier is present, the Phishing-Resistant one included ("only").
 - **Precondition**: Same as R-4.2.2.1-b.
 - **Scope**: In
+- **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-13](#a-13), [A-15](#a-15)
 
 #### R-4.2.2.1-d
@@ -324,9 +332,10 @@ informative and create no requirement. Quotes are © REFEDS,
 - **Section**: 4.2.2.2
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion.
-- **Precondition**: The SP requested Phishing-Resistant MFA. The user completed it.
+- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the Phishing-Resistant identifier and no other.
+- **Precondition**: The SP requested only Phishing-Resistant MFA. The user completed it, now or earlier in an IdP session that is reused.
 - **Scope**: In
+- **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-6](#a-6), [A-13](#a-13), [A-15](#a-15), [A-19](#a-19)
 
 #### R-4.2.2.2-b
@@ -337,7 +346,7 @@ informative and create no requirement. Quotes are © REFEDS,
 - **Level**: MUST
 - **Binds**: IdP
 - **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place. If no response arrives, the SP cannot tell whether returning one was reasonably possible.
-- **Precondition**: The SP requested Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only.
+- **Precondition**: The SP requested only Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only.
 - **Scope**: In
 - **Ambiguities**: [A-7](#a-7), [A-9](#a-9), [A-19](#a-19)
 
@@ -362,9 +371,10 @@ informative and create no requirement. Quotes are © REFEDS,
 - **Section**: 4.2.3.1
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Partly. The Phishing-Resistant identifier in the `<saml:AuthnContextClassRef>` of the assertion is visible. The additional authentication is seen only by the user.
+- **Observable**: Partly. The Phishing-Resistant identifier in the `<saml:AuthnContextClassRef>` of the assertion is visible, and so is an error, which also conforms. The additional authentication is seen only by the user.
 - **Precondition**: An IdP session exists from a single factor or General MFA. The SP then requested Phishing-Resistant MFA.
 - **Scope**: In
+- **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-2](#a-2), [A-6](#a-6), [A-7](#a-7), [A-19](#a-19)
 
 #### R-4.2.3.2-a
@@ -579,10 +589,10 @@ informative and create no requirement. Quotes are © REFEDS,
 > One of the values defined in Section 4.1 MUST be used as Authentication Context Class Reference (\<saml:AuthnContextClassRef\>) in SAML requests […] to signal the required or achieved authentication strength.
 
 - **Section**: 4.3
-- **Level**: MUST
+- **Level**: SHOULD (the text says MUST; changed by the decision on [A-14](#a-14))
 - **Binds**: SP
 - **Observable**: Yes. In the `<RequestedAuthnContext>` of the request, which the SP itself writes.
-- **Precondition**: The SP signals a required strength.
+- **Precondition**: The SP sends a request.
 - **Scope**: Out: binds the SP, not the IdP under test
 - **Ambiguities**: [A-14](#a-14)
 
@@ -795,7 +805,7 @@ Sentences of sections 3 and 4 that create no obligation.
 ## Ambiguities
 
 Points where the text allows more than one reading, or two clauses clash. The order of the readings is not a
-preference: the maintainer decides.
+preference. Those with a **Decision** by the maintainer are settled, except for what it leaves open; the rest are open.
 
 ### A-1
 
@@ -875,6 +885,8 @@ preference: the maintainer decides.
 
 **Entries**: R-4.2.2.2-a, R-4.2.3.1-a, R-4.2.3.2-a
 
+**Decision** (2026-12-23): Reading 1. A session that already satisfies Phishing-Resistant MFA may be reused for a Phishing-Resistant MFA request. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §3.3, case 5.
+
 ### A-7
 
 **Step-up to Phishing-Resistant MFA when the user cannot complete it**
@@ -888,6 +900,8 @@ preference: the maintainer decides.
 
 **Entries**: R-4.2.3.1-a, R-4.2.2.2-b
 
+**Decision** (2026-12-23): Reading 1. The IdP either authenticates the user again or returns an error. An error conforms even if the step-up was not attempted. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §2.2.
+
 ### A-8
 
 **General MFA requested over a single-factor session**
@@ -900,6 +914,8 @@ preference: the maintainer decides.
 **Consequence**: Decides whether an error without a prompt conforms when the user has a second factor.
 
 **Entries**: R-4.2.2.1-a, R-4.2.2.1-d
+
+**Decision** (2026-12-23): Reading 2. Asking only for the missing factor is up to the IdP. An error without asking for it conforms. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §2.2.
 
 ### A-9
 
@@ -967,6 +983,8 @@ preference: the maintainer decides.
 
 **Entries**: R-4.2.2.1-a, R-4.2.2.1-b, R-4.2.2.1-c, R-4.2.2.2-a, R-4.2.1-a, R-4.2.1-b, R-4.3-d
 
+**Decision** (2026-12-23): Several values only: if the request carries both identifiers, the IdP may satisfy either, and either response conforms if it is true. **Still open**: a Comparison other than exact. For now the suite sends only `exact`. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §3.2.
+
 ### A-14
 
 **Must an SP name one of the identifiers in every request?**
@@ -980,6 +998,8 @@ preference: the maintainer decides.
 
 **Entries**: R-4.2.1-a, R-4.3-b
 
+**Decision** (2026-12-23): It is a SHOULD. An SP may send a request without a strength. Still out of scope for the suite. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §3.1.
+
 ### A-15
 
 **“MUST assert” against “MUST only assert”**
@@ -992,6 +1012,8 @@ In §4.2.2.1, the bullet on Phishing-Resistant MFA says “only”. The bullet o
 **Consequence**: Decides whether an additional value conforms. Appendix A (informative) says the context returned “must match the one requested”.
 
 **Entries**: R-4.2.2.1-a, R-4.2.2.1-c, R-4.2.2.2-a
+
+**Decision** (2026-12-23): Reading 2: no additional values. If the SP requests only General MFA, the IdP asserts only that identifier, even if it performed Phishing-Resistant MFA. Asserting the Phishing-Resistant identifier is a breach unless the SP requested it or sent a request without a context. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §2.1.
 
 ### A-16
 
@@ -1045,6 +1067,8 @@ Sections 3 and 4 are normative, and §3 adds “unless noted otherwise”. Some 
 **Consequence**: Decides whether the requirements that need Phishing-Resistant MFA are not applicable or not met on such an IdP.
 
 **Entries**: R-4.2.2.2-a, R-4.2.2.2-b, R-4.2.3.1-a, R-4.3-i
+
+**Decision** (2026-12-23): Reading 1: no. A conformant IdP need not support Phishing-Resistant MFA, or even MFA. It has to recognise the requests and answer with the identifier or with the error. Entries that need Phishing-Resistant MFA to have been performed are *not applicable* to an IdP that does not offer it. Its error response to such a request is still checked (R-4.2.2.2-b, R-4.3-h). Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §2.1, note.
 
 ### A-20
 
@@ -1135,7 +1159,7 @@ its level from elsewhere.
 | 25 | SHOULD | 4.2.6 | 233 | R-4.2.6-a |
 | 26 | MUST | 4.2.6 | 235 | R-4.2.6-b |
 | 27 | SHOULD | 4.2.6 | 235 | R-4.2.6-c |
-| 28 | MUST | 4.3 | 241 | R-4.3-b, R-4.3-c |
+| 28 | MUST | 4.3 | 241 | R-4.3-b (SHOULD by decision A-14), R-4.3-c |
 | 29 | SHOULD | 4.3 | 243 | R-4.3-d |
 | 30 | MUST | 4.3 | 253 | R-4.3-h, R-4.3-i |
 | 31 | MUST | 4.4 | 261 | R-4.4-b, R-4.4-c |
