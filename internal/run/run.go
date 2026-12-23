@@ -37,7 +37,7 @@ var (
 	ErrState    = errors.New("not possible now")
 	ErrInput    = errors.New("invalid answer")
 	ErrClosed   = errors.New("the report is not open")
-	ErrNoIdP    = fmt.Errorf("no IdP is configured: %w", ErrState)
+	ErrNoIdP    = fmt.Errorf("no IdP is configured yet, see /configuration: %w", ErrState)
 )
 
 // WaitError says that the scenario needs time between two exchanges.
