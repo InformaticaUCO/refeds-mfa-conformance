@@ -303,7 +303,7 @@ func (rs *Reports) fresh() (*Run, error) {
 // saved returns an empty run whose changes all go to its file.
 func (rs *Reports) saved(id string, created time.Time, s Setup) *Run {
 	r := s.run(rs.now)
-	r.id, r.created, r.changed = id, created, rs.changes.notify
+	r.id, r.created = id, created
 	r.save = func(attempts []*suite.Attempt) error {
 		return writeFile(rs.path(id), &savedFile{
 			Version: version, Created: created, Updated: r.now(), IdP: r.idp, SP: s.SP.EntityID(), ACS: s.SP.ACS(),
@@ -318,6 +318,9 @@ func (rs *Reports) saved(id string, created time.Time, s Setup) *Run {
 func (rs *Reports) change(r *Run) {
 	if rs.open != nil {
 		rs.open.close()
+	}
+	if r != nil {
+		r.changed = rs.changes.notify // not before, because its changes are not visible until it is open
 	}
 	rs.open = r
 	rs.changes.notify()
