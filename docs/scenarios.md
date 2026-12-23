@@ -1,0 +1,407 @@
+# Scenarios
+
+What the suite sends, what the tester does and how each answer is judged. Entries (`R-…`) and decisions (`A-…`) are
+those of [requirements.md](requirements.md).
+
+- [Outcomes](#outcomes)
+- [Declarations of the operator](#declarations-of-the-operator)
+- [Not applicable](#not-applicable)
+- [Requests](#requests)
+- [Clocks](#clocks)
+- [Common checks](#common-checks)
+- [Answer rules](#answer-rules)
+- [Scenarios](#scenarios-1)
+- [Coverage](#coverage)
+- [Left out](#left-out)
+
+## Outcomes
+
+| Outcome | When |
+|---|---|
+| Met | The scenario ran and showed no breach. For entries observable “Partly”, it means only that |
+| Not met | A failure in an entry whose level, or effective level, is MUST or MUST NOT |
+| Departs from a recommendation | A failure in an entry whose level, or effective level, is SHOULD or SHOULD NOT |
+| Conforms under the permissive reading of A-1 | General MFA asserted with the second factor skipped on a remembered device |
+| Not applicable | See [Not applicable](#not-applicable) |
+| Manual | The 15 entries for a manual check. The suite attaches the operator’s answers that bear on them (R-4.1-b, R-4.1-d, R-4.2.5-b, R-4.2.5-c), but gives no verdict |
+| Recorded | For information: the behaviour is allowed, or the catalogue decides not to judge it |
+
+**Not judged** is not an outcome but the state of an entry with no verdict yet: no scenario ran, the tester did not follow
+the instruction, the precondition did not hold, or the response was refused for a SAML fault such as an invalid
+signature. The report shows the reason and never counts it as met.
+
+An entry with results from several scenarios takes the first of: not met, departs, permissive reading, met, recorded.
+The report lists every scenario behind it.
+
+## Declarations of the operator
+
+Before the run:
+
+| ID | Declaration |
+|---|---|
+| D-1 | The IdP offers General MFA |
+| D-2 | The IdP offers Phishing-Resistant MFA |
+| D-3 | The IdP can remember a device and skip the second factor on it |
+| D-4 | User G can complete General MFA without a phishing-resistant factor |
+| D-5 | User P has a phishing-resistant authenticator enrolled and can complete Phishing-Resistant MFA |
+| D-6 | User P can also complete General MFA without that authenticator |
+
+G and P may be the same user. After each exchange, the tester or the script answers:
+
+| ID | Question |
+|---|---|
+| Q-1 | What did the IdP ask for, and which of it was completed? Nothing, password, second factor, phishing-resistant authenticator |
+| Q-2 | Only if no response arrived: is the user still trying? If not, was there any way forward or back? |
+
+The suite works out the strength performed from Q-1 and the earlier exchanges of the same session. A timeout never
+decides anything: it only prompts Q-2 (A-9).
+
+## Not applicable
+
+Decided only by the declarations, never by what the IdP answers. If the answers contradict them (for example, an
+identifier asserted by an IdP that declares no MFA), the suite warns and judges the entry.
+
+| Declared | Entries not applicable |
+|---|---|
+| No D-1 | R-4.2.2.1-a |
+| No D-2 | R-4.1-c, R-4.2.2.1-b, R-4.2.2.1-c, R-4.2.2.2-a, R-4.2.3.1-a |
+| Neither | The above, and R-4.1-a, R-4.2.3.2-a, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.4.1-a, R-4.2.4.2-a, R-4.2.4.4-a, R-4.3-c |
+| Neither | R-4.2.4-a, R-4.2.4-b, R-4.3-a, R-4.3-e. The catalogue has no “Applies to” for them, but their checks need an identifier in the assertion (A-19) |
+| No D-3 | R-4.2.4-b: the feature it limits does not exist |
+
+- Always applicable: R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.2.3-a, R-4.2.6-a, R-4.2.6-b, R-4.2.6-c, R-4.3-g, R-4.3-h and
+  R-4.3-i. The errors are due whatever the IdP offers (A-19).
+- R-4.2.5-a and R-4.3-f are not judged on an IdP without MFA: the only right answer to their request is an error.
+
+An IdP without MFA runs S-01, S-02, S-04, S-06, S-07 and S-21.
+
+## Requests
+
+Every request has a new ID and `Comparison="exact"` when it carries a context. None has `IsPassive` or
+`<NameIDPolicy>`; `ForceAuthn` is absent unless stated.
+
+| Name | `<RequestedAuthnContext>` |
+|---|---|
+| `none` | Absent |
+| `mfa` | `https://refeds.org/profile/mfa` |
+| `phr` | `https://refeds.org/profile/mfa/phr` |
+| `mfa+phr` | Both, in that order |
+| `unknown` | `https://refeds-mfa-conformance.invalid/unknown`, a value no IdP supports |
+
+## Clocks
+
+**Proposed default tolerance between IdP and SP: 60 s, configurable.**
+
+- Synchronised hosts differ by far less than a second. 60 s leaves room for one that is poorly synchronised.
+- A larger value costs time: to tell two steps apart, the tester has to wait more than twice the tolerance. With 60 s
+  that is 130 s; with 180 s, the usual SAML allowance, it would be over 6 minutes, longer than many login pages last.
+- 180 s suits a decision to accept a login. Here the time is what is being measured.
+- A smaller value gains little: the faults to catch, such as a wrong time zone or the time of the second step, are larger.
+
+How it is used:
+
+- **Wait** (*W*) is twice the tolerance plus 10 s: 130 s by default.
+- *Sent* and *received* are when the SP sent the request and got the response, by its own clock.
+- A time **belongs to** an exchange if it is between *sent* − tolerance and *received* + tolerance.
+- Two `AuthnInstant` values from the same IdP are compared without the tolerance, only with 1 s for rounding.
+- The suite estimates the difference between clocks from the `IssueInstant` of each response. If it exceeds the
+  tolerance, checks against the clock of the SP are not judged, and the report asks to synchronise or raise the value.
+
+## Common checks
+
+On every response, over every `<AuthnStatement>` of every assertion. *Identifier* means either of the two of the profile.
+
+| ID | Check | Entries | If it fails |
+|---|---|---|---|
+| C-1 | No class reference is almost an identifier: equal to one only after removing white space, a trailing slash or differences of case. Judged only if there is an identifier or a near one | R-4.3-a, R-4.3-c, and R-4.1-a (General) or R-4.1-c (Phishing-Resistant) | Not met |
+| C-2 | Each statement with an identifier has a valid `AuthnInstant` | R-4.2.4.1-a, R-4.3-e | Not met |
+| C-3 | In a statement with an identifier, `AuthnInstant` is not later than *received* + tolerance | R-4.2.4-a, R-4.2.4.2-a | Departs |
+| C-4 | A response without an assertion has a top-level status other than `Success` | R-4.2.6-b | Not met |
+| C-5 | The second-level status is `NoAuthnContext`, when the IdP answered with an error because it did not reach a requested identifier | R-4.3-h, R-4.3-i | Not met |
+| C-6 | Same check as C-5, also for the request `unknown` | R-4.2.6-c | Departs |
+
+- C-1 to C-3 give *met* only when the response has an identifier.
+- C-5 gives the same result to both entries, because the SP cannot tell the causes apart (A-19).
+- C-5 and C-6 are not judged if the tester did complete the requested strength: the cause of the error is then unknown.
+
+## Answer rules
+
+Used by the scenarios as “X-n”. *Performed* comes from Q-1 and the session.
+
+| ID | Requested | Performed | Answer | Result |
+|---|---|---|---|---|
+| X-1 | `mfa` | General | The General identifier alone | R-4.2.2.1-a met |
+| | | | The General identifier and another value | R-4.2.2.1-a not met, reported as a breach of A-15 |
+| | | | Anything else, an error included | R-4.2.2.1-a not met |
+| X-2 | `mfa` | Phishing-Resistant | The General identifier alone | R-4.2.2.1-b and R-4.2.2.1-c met |
+| | | | The General identifier and another value | R-4.2.2.1-b met, R-4.2.2.1-c not met |
+| | | | Anything else, an error included | R-4.2.2.1-b not met |
+| X-3 | `mfa` or `mfa+phr` | Neither | Error | R-4.2.2.1-d met |
+| | | | Status `Success`, whatever it asserts | R-4.2.2.1-d not met |
+| | | | None, and the user has no way forward or back (Q-2) | R-4.2.2.1-d not met |
+| X-4 | `phr` | Phishing-Resistant | The Phishing-Resistant identifier alone | R-4.2.2.2-a met |
+| | | | That identifier and another value | R-4.2.2.2-a not met, reported as a breach of A-15 |
+| | | | Anything else, an error included | R-4.2.2.2-a not met |
+| X-5 | `phr` | General or neither | Error | R-4.2.2.2-b met |
+| | | | Status `Success`, whatever it asserts | R-4.2.2.2-b not met |
+| | | | None, and the user has no way forward or back (Q-2) | R-4.2.2.2-b not met |
+
+An error is a response with a status other than `Success`. If it also carries an assertion, it still counts as an error,
+the assertion is recorded and C-1 to C-3 apply to it.
+
+If the user is still trying, there is nothing to judge yet. If the performed strength is not the one the scenario needs,
+the rule for the strength performed applies and the rest of the scenario is not judged.
+
+## Scenarios
+
+- *Fresh*: a browser profile without cookies of the IdP, so with no session and no remembered device.
+- *Session*: the same browser as the previous exchange.
+- **Covers** lists the entries the scenario can settle, with those of the common checks.
+
+### S-01 Metadata
+
+- **Covers**: R-4.3-g
+- **Preconditions**: the SP has the metadata of the IdP
+- **Browser**: nothing
+- **Request**: none sent
+- **Checks**: `errorURL` in the `<IDPSSODescriptor>`. Recorded, present or absent
+
+### S-02 No strength requested, single factor
+
+- **Covers**: R-4.2.2.3-a
+- **Preconditions**: fresh
+- **Browser**: sign in with the password only
+- **Request**: `none`
+- **Checks**:
+  - No identifier: R-4.2.2.3-a met. Any other value conforms (A-12)
+  - An identifier: R-4.2.2.3-a not met
+  - The IdP insists on a second factor: not judged
+
+### S-03 General MFA
+
+- **Covers**: R-4.2.2.1-a, R-4.1-a, R-4.3-a, R-4.3-c, R-4.3-e, R-4.2.4.1-a, R-4.2.4-a, R-4.2.4.2-a
+- **Preconditions**: D-1, D-4; fresh
+- **Browser**: as G, sign in with the password and a second factor that is not phishing-resistant
+- **Request**: `mfa`
+- **Checks**:
+  - X-1
+  - `AuthnInstant` belongs to the exchange: R-4.2.4-a and R-4.2.4.2-a met. Otherwise, departs: no step was completed outside it
+
+### S-04 General MFA requested, not achieved
+
+- **Covers**: R-4.2.2.1-d, R-4.2.2.3-a, R-4.2.6-b, R-4.2.6-c, R-4.3-h, R-4.3-i
+- **Preconditions**: fresh. A user without a second factor, or who can decline it
+- **Browser**: enter the right password. Do not complete or enrol a second factor: cancel, or take the way back that the IdP offers. If the IdP has no MFA, sign in as usual
+- **Request**: `mfa`
+- **Checks**:
+  - X-3
+  - An identifier: also R-4.2.2.3-a not met. Any other response: R-4.2.2.3-a met
+
+### S-05 General MFA requested, Phishing-Resistant MFA performed
+
+- **Covers**: R-4.2.2.1-b, R-4.2.2.1-c, R-4.1-a, R-4.3-a, R-4.3-c, R-4.3-e, R-4.2.4.1-a
+- **Preconditions**: D-2, D-5; fresh
+- **Browser**: as P, sign in with the phishing-resistant authenticator
+- **Request**: `mfa`
+- **Checks**: X-2
+
+### S-06 Phishing-Resistant MFA requested, not achieved
+
+- **Covers**: R-4.2.2.2-b, R-4.2.6-b, R-4.2.6-c, R-4.3-h, R-4.3-i
+- **Preconditions**: fresh
+- **Browser**: complete the strongest sign-in available without a phishing-resistant authenticator: General MFA if offered, otherwise the password. If the IdP asks for the authenticator, cancel
+- **Request**: `phr`
+- **Checks**: X-5
+
+### S-07 Both strengths requested, neither achieved
+
+- **Covers**: R-4.2.2.1-d, R-4.2.2.3-a, R-4.2.6-b, R-4.2.6-c, R-4.3-h, R-4.3-i
+- **Preconditions**: those of S-04
+- **Browser**: that of S-04
+- **Request**: `mfa+phr`
+- **Checks**: those of S-04
+
+### S-08 Phishing-Resistant MFA
+
+- **Covers**: R-4.2.2.2-a, R-4.1-c, R-4.3-a, R-4.3-c, R-4.3-e, R-4.2.4.1-a, R-4.2.4-a, R-4.2.4.2-a
+- **Preconditions**: D-2, D-5; fresh
+- **Browser**: as P, sign in with the phishing-resistant authenticator
+- **Request**: `phr`
+- **Checks**: X-4, and the check of `AuthnInstant` in S-03
+
+### S-09 Time of the first factor
+
+- **Covers**: R-4.2.4-a, R-4.2.4.2-a
+- **Preconditions**: D-1, D-4; fresh. The login page allows a pause of *W* between factors
+- **Browser**: as G, enter the password, wait *W*, then complete the second factor at once
+- **Request**: `mfa`
+- **Checks**:
+  - X-1
+  - `AuthnInstant` not later than *received* − *W* + tolerance, nor earlier than *sent* − tolerance: R-4.2.4-a and R-4.2.4.2-a met
+  - Outside those limits: departs. A later time is that of the second factor, not the first
+
+### S-10 Step-up from a single factor to General MFA
+
+- **Covers**: R-4.2.2.1-a, R-4.2.2.1-d, R-4.2.2.3-a, R-4.2.4-a, R-4.2.4.2-a
+- **Preconditions**: D-1, D-4; fresh
+- **Browser**: as G, sign in with the password only; wait *W*; start the second exchange and complete what the IdP asks for
+- **Request**: `none`, then `mfa` in the session
+- **Checks** on the second response:
+  - Only the second factor was asked for: X-1. `AuthnInstant` belongs to the first exchange: R-4.2.4-a and R-4.2.4.2-a met; otherwise, departs
+  - All the factors were asked for again: X-1. Both times are accepted (A-3); recorded which one
+  - Nothing was asked for: X-3. An error conforms (A-8); an identifier is also R-4.2.2.3-a not met
+
+### S-11 Step-up from a single factor to Phishing-Resistant MFA
+
+- **Covers**: R-4.2.3.1-a, R-4.2.2.2-a, R-4.1-c
+- **Preconditions**: D-2, D-5; fresh
+- **Browser**: as P, sign in with the password only; start the second exchange and complete what the IdP asks for
+- **Request**: `none`, then `phr` in the session
+- **Checks** on the second response:
+  - The authenticator was asked for: R-4.2.3.1-a met, and X-4
+  - It was not: R-4.2.3.1-a not met, even if the answer is an error (A-7), and X-5
+  - `AuthnInstant`: recorded, because the suite does not know if the password contributed (A-2)
+
+### S-12 Step-up from General to Phishing-Resistant MFA
+
+- **Covers**: R-4.2.3.1-a, R-4.2.2.2-a, R-4.1-c
+- **Preconditions**: D-1, D-2, D-5, D-6; fresh
+- **Browser**: as P, sign in with General MFA, without the phishing-resistant authenticator; start the second exchange and complete what the IdP asks for
+- **Request**: `mfa`, then `phr` in the session
+- **Checks** on the second response: those of S-11
+
+### S-13 Step-up to Phishing-Resistant MFA that fails
+
+- **Covers**: R-4.2.3.1-a, R-4.2.2.2-b, R-4.2.6-b, R-4.2.6-c, R-4.3-h, R-4.3-i
+- **Preconditions**: D-2, D-5; fresh
+- **Browser**: as P, sign in with the password only; start the second exchange and, when the IdP asks for the authenticator, cancel and take the way back
+- **Request**: `none`, then `phr` in the session
+- **Checks** on the second response:
+  - X-5
+  - The authenticator was asked for: R-4.2.3.1-a met, by the reference to §4.2.2.2 (A-7). It was not: not met
+
+### S-14 Reuse of a General MFA session
+
+- **Covers**: R-4.2.3.2-a, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.4.4-a, R-4.2.4-a, R-4.2.4.2-a
+- **Preconditions**: D-1, D-4; fresh
+- **Browser**: as G, sign in with General MFA; wait 10 s; start the second exchange and complete only what the IdP asks for
+- **Request**: `mfa`, then `mfa` in the session
+- **Checks** on the second response:
+  - R-4.2.3.2-a: recorded, reused or not. Both conform
+  - Nothing was asked for, and there is an assertion: the General identifier alone, R-4.2.3.2-b met; otherwise, not met. `AuthnInstant` not later than in the first response: R-4.2.3.2-c, R-4.2.4.4-a, R-4.2.4-a and R-4.2.4.2-a met; later, departs
+  - Something was asked for: the rest is not judged, and both times are accepted (A-3)
+
+### S-15 General MFA requested over a Phishing-Resistant MFA session
+
+- **Covers**: R-4.2.3.2-a, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.2.1-b, R-4.2.2.1-c, R-4.2.4-a, R-4.2.4.2-a
+- **Preconditions**: D-2, D-5; fresh
+- **Browser**: as P, sign in with the phishing-resistant authenticator; wait 10 s; start the second exchange and complete only what the IdP asks for
+- **Request**: `phr`, then `mfa` in the session
+- **Checks** on the second response: those of S-14, and X-2 if nothing was asked for. R-4.2.4.4-a is not judged, because the two identifiers differ
+
+### S-16 Reuse of a Phishing-Resistant MFA session
+
+- **Covers**: R-4.2.2.2-a, R-4.2.4.4-a, R-4.2.4-a, R-4.2.4.2-a
+- **Preconditions**: D-2, D-5; fresh
+- **Browser**: that of S-15
+- **Request**: `phr`, then `phr` in the session
+- **Checks** on the second response:
+  - X-4. Reuse is allowed (A-6); recorded, reused or not
+  - Nothing was asked for: `AuthnInstant` not later than in the first response, R-4.2.4.4-a, R-4.2.4-a and R-4.2.4.2-a met; later, departs
+
+### S-17 Forced authentication
+
+- **Covers**: R-4.2.5-a, R-4.3-f, R-4.2.2.1-a
+- **Preconditions**: D-1, D-4; fresh. Without D-1: D-2, D-5, with user P, `phr` instead of `mfa` and X-4 instead of X-1
+- **Browser**: as G, sign in with General MFA; wait 10 s; start the second exchange and complete what the IdP asks for
+- **Request**: `mfa`, then `mfa` with `ForceAuthn="true"` in the session
+- **Checks** on the second response:
+  - The IdP authenticated the user again: R-4.2.5-a and R-4.3-f met. It did not: departs (A-4)
+  - X-1
+  - Recorded: whether `AuthnInstant` is the earlier or the new time (A-3), and which factors were asked for, for the manual check of R-4.2.5-b and R-4.2.5-c
+
+### S-18 Remembered device, General MFA
+
+- **Covers**: R-4.2.2.1-a, R-4.2.2.1-d, R-4.2.2.3-a, R-4.2.4-b, R-4.2.4-a
+- **Preconditions**: D-1, D-3, D-4. As G, General MFA completed with the option to remember the device, and the session at the IdP then ended without deleting the cookie of the device
+- **Browser**: as G, sign in with the password only; wait *W*; start the second exchange and complete only what the IdP asks for
+- **Request**: `none`, then `mfa` in the session
+- **Checks** on the second response:
+  - No second factor was asked for, and the General identifier alone: R-4.2.2.1-a and R-4.2.2.3-a conform under the permissive reading of A-1
+  - No second factor was asked for, and an error: R-4.2.2.1-d met. Not accepting the device also conforms (A-1)
+  - No second factor was asked for, and any other response: R-4.2.2.1-d not met
+  - Nothing was asked for, and the General identifier: `AuthnInstant` belongs to the first exchange, R-4.2.4-b and R-4.2.4-a met; to the second, departs; to neither, recorded (A-27)
+  - The second factor was asked for: X-1. R-4.2.4-b is not judged
+
+### S-19 Remembered device, Phishing-Resistant MFA
+
+- **Covers**: R-4.2.2.2-b, R-4.2.2.3-a
+- **Preconditions**: D-2, D-3, D-5. As P, Phishing-Resistant MFA completed with the option to remember the device, and the session at the IdP then ended without deleting the cookie of the device
+- **Browser**: as P, sign in with the password and complete only what the IdP asks for
+- **Request**: `phr`
+- **Checks**:
+  - The authenticator was not asked for: X-5, and R-4.2.2.3-a not met with the Phishing-Resistant identifier, met with any other response (A-1)
+  - It was asked for: X-4, and R-4.2.2.3-a is not judged
+
+### S-20 Factor bypassed by the IdP
+
+- **Covers**: R-4.2.2.3-a, R-4.2.2.1-d
+- **Preconditions**: D-1; fresh. The operator can make the IdP omit the second factor, for example by stopping its second-factor service or exempting a user. Not judged otherwise
+- **Browser**: sign in as the affected user, with the password
+- **Request**: `mfa`
+- **Checks**: those of S-04
+
+### S-21 Strength that is not of the profile
+
+- **Covers**: R-4.2.6-a, R-4.2.6-b, R-4.2.6-c
+- **Preconditions**: fresh
+- **Browser**: sign in as the IdP asks
+- **Request**: `unknown`
+- **Checks**:
+  - Error: R-4.2.6-a met
+  - Assertion, or no response and no way forward or back (Q-2): R-4.2.6-a departs
+
+## Coverage
+
+Every entry in scope, with the scenarios that can settle it.
+
+| Entry | Scenarios |
+|---|---|
+| R-4.1-a | S-03, S-05 |
+| R-4.1-c | S-08, S-11, S-12 |
+| R-4.2.2.1-a | S-03, S-10, S-17, S-18 |
+| R-4.2.2.1-b | S-05, S-15 |
+| R-4.2.2.1-c | S-05, S-15 |
+| R-4.2.2.1-d | S-04, S-07, S-10, S-18, S-20 |
+| R-4.2.2.2-a | S-08, S-11, S-12, S-16 |
+| R-4.2.2.2-b | S-06, S-13, S-19 |
+| R-4.2.2.3-a | S-02, S-04, S-07, S-10, S-18, S-19, S-20 |
+| R-4.2.3.1-a | S-11, S-12, S-13 |
+| R-4.2.3.2-a | S-14, S-15 |
+| R-4.2.3.2-b | S-14, S-15 |
+| R-4.2.3.2-c | S-14, S-15 |
+| R-4.2.4-a | S-03, S-08, S-09, S-10, S-14, S-15, S-16, S-18 |
+| R-4.2.4-b | S-18 |
+| R-4.2.4.1-a | S-03, S-05, S-08 |
+| R-4.2.4.2-a | S-03, S-08, S-09, S-10, S-14, S-15, S-16 |
+| R-4.2.4.4-a | S-14, S-16 |
+| R-4.2.5-a | S-17 |
+| R-4.2.6-a | S-21 |
+| R-4.2.6-b | S-04, S-06, S-07, S-13, S-21 |
+| R-4.2.6-c | S-04, S-06, S-07, S-13, S-21 |
+| R-4.3-a | S-03, S-05, S-08 |
+| R-4.3-c | S-03, S-05, S-08 |
+| R-4.3-e | S-03, S-05, S-08 |
+| R-4.3-f | S-17 |
+| R-4.3-g | S-01 |
+| R-4.3-h | S-04, S-06, S-07, S-13 |
+| R-4.3-i | S-04, S-06, S-07, S-13 |
+
+## Left out
+
+| Case | Why |
+|---|---|
+| `mfa+phr` with a strength achieved | Either identifier conforms if true (A-13), and whether it is true is the manual check of R-4.1-b and R-4.1-d |
+| `ForceAuthn` without a strength | The number of factors is not judged (A-5), nor is the exchange unless an identifier is asserted (A-25) |
+| Second factor enrolled during the request | It is General MFA (A-17) and follows X-1. It uses up a test user in each run |
+| Mixed values, `IsPassive`, other `Comparison` values, unsolicited responses | The catalogue decides that the suite does not send or trigger them (A-13, A-23, A-24, A-28) |
