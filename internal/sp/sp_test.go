@@ -1,6 +1,7 @@
 package sp
 
 import (
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/xml"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/beevik/etree"
 	"github.com/crewjam/saml"
 	"github.com/crewjam/saml/samlsp"
+	"github.com/crewjam/saml/xmlenc"
 
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/fakeidp"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
@@ -398,13 +400,6 @@ func TestLimits(t *testing.T) {
 			}
 		}
 	}
-	deep := func(n int) func(*etree.Element) {
-		return func(r *etree.Element) {
-			for range n {
-				r = r.CreateElement("x")
-			}
-		}
-	}
 	attrs := func(prefix string, n int) func(*etree.Element) {
 		return func(r *etree.Element) {
 			for i := range n {
@@ -416,9 +411,9 @@ func TestLimits(t *testing.T) {
 		edit func(*etree.Element)
 		ok   bool
 	}{
-		"a large message":        {func(r *etree.Element) { wide(1000)(r); deep(20)(r); attrs("xmlns:p", 40)(r) }, true},
+		"a large message":        {func(r *etree.Element) { wide(1000)(r); nested(20)(r); attrs("xmlns:p", 40)(r) }, true},
 		"elements":               {wide(6000), false},
-		"depth":                  {deep(100), false},
+		"depth":                  {nested(100), false},
 		"attributes":             {attrs("p", 200), false},
 		"namespace declarations": {attrs("xmlns:p", 200), false},
 		"comments": {func(r *etree.Element) {
@@ -596,4 +591,150 @@ func FuzzRead(f *testing.F) {
 			t.Error("statement without a signature")
 		}
 	})
+}
+
+func TestBudget(t *testing.T) {
+	flat := func(n int, add func(*etree.Element)) func(*etree.Element) {
+		return func(r *etree.Element) {
+			for i := range n {
+				if i%2 == 0 { // on two levels, so that the count is of the whole message
+					add(r)
+				} else {
+					add(r.ChildElements()[0])
+				}
+			}
+		}
+	}
+	spread := func(space, key string, n int) func(*etree.Element) {
+		return func(r *etree.Element) {
+			for range n {
+				a := r.CreateElement("x")
+				a.Attr = append(a.Attr, etree.Attr{Space: space, Key: key, Value: "u"})
+			}
+		}
+	}
+	for name, tt := range map[string]struct {
+		fill func(*etree.Element)
+		ok   bool
+	}{
+		"attributes, limit":           {func(r *etree.Element) { r.Attr = make([]etree.Attr, maxAttributes) }, true},
+		"attributes":                  {func(r *etree.Element) { r.Attr = make([]etree.Attr, maxAttributes+1) }, false},
+		"elements, limit":             {flat(maxElements-2, func(e *etree.Element) { e.CreateElement("x") }), true},
+		"elements":                    {flat(maxElements-1, func(e *etree.Element) { e.CreateElement("x") }), false},
+		"nodes, limit":                {flat(maxNodes-1, func(e *etree.Element) { e.CreateComment("") }), true},
+		"nodes":                       {flat(maxNodes, func(e *etree.Element) { e.CreateComment("") }), false},
+		"prefixes, limit":             {spread("xmlns", "p", maxNamespaces), true},
+		"prefixes":                    {spread("xmlns", "p", maxNamespaces+1), false},
+		"default namespaces, limit":   {spread("", "xmlns", maxNamespaces), true},
+		"default namespaces":          {spread("", "xmlns", maxNamespaces+1), false},
+		"attributes of many elements": {spread("", "a", maxNamespaces+1), true},
+		"depth, limit":                {nested(maxDepth - 1), true},
+		"depth":                       {nested(maxDepth), false},
+	} {
+		r := etree.NewElement("r")
+		r.CreateElement("x")
+		tt.fill(r)
+		if err := (&budget{}).spend(r, 1); (err == nil) != tt.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func nested(n int) func(*etree.Element) {
+	return func(r *etree.Element) {
+		for range n {
+			r = r.CreateElement("x")
+		}
+	}
+}
+
+func TestNotAResponse(t *testing.T) {
+	s, _ := setup(t, nil)
+	for _, m := range []string{`<Response xmlns="urn:x"/>`, `<LogoutResponse xmlns="` + protocolNS + `"/>`} {
+		if o := s.Read(base64.StdEncoding.EncodeToString([]byte(m)), "id", time.Now()); o.Refusal != "the message is not a SAML Response" {
+			t.Errorf("%s: %q", m, o.Refusal)
+		}
+	}
+}
+
+func TestDecrypt(t *testing.T) {
+	s, _ := setup(t, nil)
+	_, stranger := fakeidp.Pair("stranger")
+	seal := func(cert *x509.Certificate, content string) *etree.Element {
+		e := xmlenc.OAEP()
+		e.BlockCipher = xmlenc.AES128GCM
+		data, err := e.Encrypt(cert, []byte(content), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		el := etree.NewElement("EncryptedAssertion")
+		el.AddChild(data)
+		return el
+	}
+	mine := s.base.Certificate
+	good := `<Assertion xmlns="` + assertionNS + `"/>`
+	key := func(el *etree.Element) *etree.Element { return el.FindElement(".//EncryptedKey") }
+	keys := func(el *etree.Element, others int) *etree.Element { // before the right one
+		k := key(el)
+		for range others {
+			k.Parent().InsertChildAt(k.Index(), key(seal(stranger, good)).Copy())
+		}
+		return el
+	}
+	noKey := seal(mine, good)
+	key(noKey).Parent().RemoveChild(key(noKey))
+	noData := etree.NewElement("EncryptedAssertion")
+	for name, tt := range map[string]struct {
+		el   *etree.Element
+		want string
+	}{
+		"for this SP":       {seal(mine, good), ""},
+		"for several":       {keys(seal(mine, good), maxKeys-1), ""},
+		"for too many":      {keys(seal(mine, good), maxKeys), "EncryptedKey elements"},
+		"no key":            {noKey, "0 EncryptedKey elements"},
+		"no data":           {noData, "no EncryptedData"},
+		"for another SP":    {seal(stranger, good), "cannot be decrypted"},
+		"another element":   {seal(mine, `<Advice xmlns="`+assertionNS+`"/>`), "cannot be decrypted"},
+		"another namespace": {seal(mine, `<Assertion xmlns="urn:x"/>`), "cannot be decrypted"},
+		"document type":     {seal(mine, `<!DOCTYPE a>`+good), "cannot be decrypted"},
+		"not XML":           {seal(mine, `hello`), "cannot be decrypted"},
+	} {
+		a, err := s.decrypt(tt.el)
+		if tt.want == "" && (err != nil || a.Tag != "Assertion") || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// One confirmation that holds is enough, wherever it is.
+func TestSeveralConfirmations(t *testing.T) {
+	for name, change := range map[string]func(*etree.Element){
+		"another method": func(e *etree.Element) { e.CreateAttr("Method", "urn:oasis:names:tc:SAML:2.0:cm:sender-vouches") },
+		"no data":        func(e *etree.Element) { e.Child = nil },
+	} {
+		s, idp := setup(t, nil)
+		idp.Edit = edit(".//SubjectConfirmation", func(e *etree.Element) {
+			c := e.Copy()
+			change(c)
+			e.Parent().InsertChildAt(e.Index(), c)
+		})
+		if o := read(t, s, idp); strings.Contains(o.Refusal, "no bearer") {
+			t.Errorf("%s: %q", name, o.Refusal)
+		}
+	}
+}
+
+func TestOnlySigningKeysCount(t *testing.T) {
+	for use, want := range map[string]int{"signing": 1, "": 1, "encryption": 0} {
+		_, idp := setup(t, nil)
+		md, _ := samlsp.ParseMetadata(idp.Metadata())
+		d := &md.IDPSSODescriptors[0]
+		extra := d.KeyDescriptors[0]
+		extra.Use = use
+		d.KeyDescriptors = append([]saml.KeyDescriptor{extra}, d.KeyDescriptors...)
+		s, err := New(Options{IdP: md})
+		if err != nil || len(s.certs) != 1+want {
+			t.Errorf("%q: %v", use, err)
+		}
+	}
 }

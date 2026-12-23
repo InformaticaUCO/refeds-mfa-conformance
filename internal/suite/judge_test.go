@@ -192,6 +192,7 @@ func TestNotFollowed(t *testing.T) {
 	check(t, []judged{
 		{name: "second factor asked for, password completed", id: "S-02", turns: []turn{{gen, pwAgain, no, 0, 0}}, why: "insists", quiet: true},
 		{name: "authenticator asked for, password completed", id: "S-02", turns: []turn{{res, pwAgain, no, 0, 0}}, why: "insists", quiet: true},
+		{name: "nothing completed", id: "S-02", turns: []turn{{pwAgain, nil, no, 0, 0}}, why: notFollowed, quiet: true},
 		{name: "second factor offered and skipped", id: "S-02", turns: []turn{{gen, pwAgain, single(0), 0, 0}}, want: map[string]Outcome{"R-4.2.2.3-a": Met}},
 		{name: "second factor skipped, identifier asserted", id: "S-02", turns: []turn{{gen, pwAgain, g(0), 0, 0}}, fails: []string{"R-4.2.2.3-a"}},
 		{name: "MFA", id: "S-02", turns: []turn{{gen, gen, g(0), 0, 0}}, why: notFollowed, quiet: true},
