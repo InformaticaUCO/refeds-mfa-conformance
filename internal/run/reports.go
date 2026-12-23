@@ -25,6 +25,7 @@ type Reports struct {
 	sp       *sp.SP
 	idp      string
 	now      func() time.Time
+	changes  changes
 
 	mu   sync.Mutex
 	open *Run
@@ -215,7 +216,7 @@ func (rs *Reports) fresh() *Run {
 // saved returns an empty run whose changes all go to its file.
 func (rs *Reports) saved(id string, created time.Time) *Run {
 	r := New(rs.settings, rs.sp, rs.idp, rs.now)
-	r.id = id
+	r.id, r.changed = id, rs.changes.notify
 	r.save = func(attempts []*suite.Attempt) error {
 		return writeFile(rs.path(id), &savedFile{
 			Version: version, Created: created, Updated: r.now(), IdP: r.idp, SP: rs.sp.EntityID(), ACS: rs.sp.ACS(),
@@ -231,6 +232,7 @@ func (rs *Reports) change(r *Run) {
 		rs.open.close()
 	}
 	rs.open = r
+	rs.changes.notify()
 }
 
 func progress(rep *suite.Report) (done, total int) {

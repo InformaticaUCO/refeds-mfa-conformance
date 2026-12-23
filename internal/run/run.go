@@ -23,6 +23,7 @@ type Run struct {
 	idp      string
 	now      func() time.Time
 	save     func([]*suite.Attempt) error // nil: only in memory
+	changed  func()                       // after each change, with the lock held; nil if nobody has to know
 
 	mu       sync.Mutex
 	closed   bool
@@ -71,6 +72,9 @@ func (r *Run) commit(attempts []*suite.Attempt) error {
 		}
 	}
 	r.attempts = attempts
+	if r.changed != nil {
+		r.changed()
+	}
 	return nil
 }
 
