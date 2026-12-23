@@ -110,7 +110,7 @@ func entryOf(rep *suite.Report, id string) suite.EntryReport {
 
 // outcomes keeps the worst outcome of each entry.
 func outcomes(s suite.ScenarioReport) map[string]suite.Outcome {
-	rank := []suite.Outcome{suite.NotMet, suite.Departs, suite.Permissive, suite.Met, suite.Recorded}
+	rank := []suite.Outcome{suite.NotMet, suite.Departs, suite.Met, suite.Recorded}
 	out := map[string]suite.Outcome{}
 	for _, v := range s.Verdicts {
 		if o, ok := out[v.Entry]; !ok || slices.Index(rank, v.Outcome) < slices.Index(rank, o) {
@@ -317,7 +317,7 @@ var breaches = []breach{
 			a.Asked, a.Completed = []suite.Factor{}, nil
 		}
 	}}, fails: []string{"R-4.2.5-a", "R-4.3-f"}, rules: []string{"S-17"}},
-	{name: "remembered device sets the time", scenario: "S-18", idp: remember, decide: second(later(0)), fails: []string{"R-4.2.4-a", "R-4.2.4-b"}, rules: []string{"S-18"}, also: map[string]suite.Outcome{"R-4.2.2.1-a": suite.Permissive, "R-4.2.2.3-a": suite.Permissive}},
+	{name: "remembered device sets the time", scenario: "S-18", idp: remember, decide: second(later(0)), fails: []string{"R-4.2.4-a", "R-4.2.4-b"}, rules: []string{"S-18"}, also: map[string]suite.Outcome{"R-4.2.2.1-a": suite.Met, "R-4.2.2.3-a": suite.Met}},
 	{name: "remembered device, another value", scenario: "S-18", idp: remember, decide: second(assert(single)), fails: []string{"R-4.2.2.1-d"}, rules: []string{"S-18"}},
 	{name: "remembered device replaces the PHR factor", scenario: "S-19", idp: skip(suite.PHRFactor), decide: assert(p), fails: []string{"R-4.2.2.2-b", "R-4.2.2.3-a"}, rules: []string{"X-5", "S-19"}},
 	{name: "fail open", scenario: "S-20", idp: skip(suite.SecondFactor), decide: assert(g), fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}, rules: []string{"X-3", "S-20"}},
@@ -606,14 +606,20 @@ func TestPrecedenceAndWarnings(t *testing.T) {
 	}
 }
 
-func TestPermissiveIsNotAPlainPass(t *testing.T) {
+func TestRememberedDeviceConforms(t *testing.T) {
 	r, idp := setup(t, all)
 	drive(t, r, idp, "S-03", tester{})
 	device := fakeidp.New(idp.Clock, entity, acs)
 	device.Remembered = true
 	drive(t, r, device, "S-18", tester{})
-	if o := entryOf(r.Report(), "R-4.2.2.1-a").Outcome; o != suite.Permissive {
-		t.Errorf("%s", o)
+	rep := r.Report()
+	for _, id := range []string{"R-4.2.2.1-a", "R-4.2.2.3-a"} {
+		if o := entryOf(rep, id).Outcome; o != suite.Met {
+			t.Errorf("%s: %s", id, o)
+		}
+	}
+	if !slices.ContainsFunc(scenario(rep, "S-18").Verdicts, func(v suite.Verdict) bool { return strings.Contains(v.Reason, "remembered device") }) {
+		t.Error("the report does not say that the second factor was skipped")
 	}
 }
 

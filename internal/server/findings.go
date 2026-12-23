@@ -19,7 +19,6 @@ type finding struct {
 	Rows      []row
 	Scenarios []string
 	Entries   []string
-	Told      []told // the entries in plain words
 	Verdicts  []suite.Verdict
 	Unsigned  bool
 }
@@ -41,6 +40,23 @@ type row struct {
 // Success says that the IdP answered so.
 func (w row) Success() bool { return !isError(w.x) }
 
+// Example is the exchange that the page shows, or nil.
+func (f *finding) Example() *row {
+	if len(f.Rows) == 0 {
+		return nil
+	}
+	return &f.Rows[0]
+}
+
+// Also has the scenarios that show the same as the example.
+func (f *finding) Also() []string {
+	if len(f.Rows) == 0 {
+		return f.Scenarios
+	}
+	return slices.DeleteFunc(slices.Clone(f.Scenarios), func(id string) bool { return id == f.Rows[0].Scenario })
+}
+
+// value is what an answer asserts. It has a name only if it is an identifier of the profile.
 type value struct{ Name, Raw string }
 
 // evidence is the exchange behind a verdict.
@@ -71,7 +87,7 @@ func newFindings(r *suite.Report) []finding {
 				continue
 			}
 			e := all[i]
-			p, id := problem{Title: v.Reason, Lead: "The suite has no explanation for this result: " + v.Reason + ".", Expects: "See the requirements below."}, ""
+			p, id := problem{Title: capital(uncited(v.Reason)), Should: "Follow the requirements below."}, ""
 			if e.x != nil {
 				id = kind(e, v)
 			}
@@ -334,7 +350,7 @@ func extra(x *suite.Exchange, id, other string) string {
 // notPerformed names what is wrong in the answer when a factor is missing.
 func notPerformed(e evidence) string {
 	x, done := e.x, e.done()
-	remembered := e.scenario == "S-18" // General MFA may rest on the device (A-1)
+	remembered := e.scenario == "S-18" // General MFA may rest on the device
 	switch {
 	case x.Response == nil:
 		return "stranded"
@@ -479,7 +495,7 @@ func newRow(e evidence) row {
 	}
 	w.Unsigned = !o.Signed && (isError(x) || o.Assertions == 0)
 	for _, r := range refs(x) {
-		name := "another value"
+		name := ""
 		switch r {
 		case suite.GeneralID:
 			name = "General MFA"

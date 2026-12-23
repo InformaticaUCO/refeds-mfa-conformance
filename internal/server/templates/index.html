@@ -14,7 +14,7 @@
 <h2 id="progress">{{.Board.Done}} of {{.Board.Total}} scenarios done</h2>
 <progress max="{{.Board.Total}}" value="{{.Board.Done}}" aria-labelledby="progress"></progress>
 <p class="headline {{slug .Report.Headline.Tone}}">{{icon .Report.Headline.Tone}}<b>{{.Report.Headline.Title}}</b></p>
-<p class="tallies">{{range .Report.Counts}}<a class="o {{slug .Outcome}}" href="/report?outcome={{slug .Outcome}}">{{icon .Outcome}}{{len .Entries}} {{.Outcome}}</a> {{end}}</p>
+<p class="tallies">{{range .Report.Counts}}<a class="o {{slug .Outcome}}" href="/report?outcome={{slug .Outcome}}">{{icon .Outcome}}{{(status .Outcome).Name}} {{len .Entries}}</a> {{end}}</p>
 {{range .Report.Warnings}}<p class="bad">{{.}}</p>
 {{end}}</section>
 

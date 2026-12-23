@@ -164,23 +164,24 @@ The declarations decide which scenarios are available and which requirements are
 | Manual checks | What an SP cannot see |
 | Settings | The declarations and the clock tolerance |
 
-A problem groups the results with the same cause, so one problem may affect several requirements.
-Open it to see what was tried, what the IdP answered, what the profile expects and, if the
-evidence points somewhere, where to look.
+A problem groups the results with the same cause, so one problem may affect several requirements. Open
+it to see what was requested, what the user did, what the IdP answered and what it must or should do.
 
 The tab and the filters are kept in the address. Without JavaScript the tabs are sections of one
 page, without filters. Printing includes everything, also what is filtered out.
 
-| Outcome | Meaning |
+Every page is light. Choose dark, or the theme of the system, at the top: the browser remembers it.
+Printing is always light.
+
+| Status | Meaning |
 |---|---|
-| Met | No breach was found. If the requirement is only partly observable, that is all it says |
-| Not met | Breach of a MUST or MUST NOT |
-| Departs from a recommendation | Failure in a SHOULD or SHOULD NOT |
-| Conforms under the permissive reading of A-1 | General MFA was asserted with the second factor skipped on a remembered device. [A-1](docs/requirements.md#a-1) explains why this is debatable |
-| Not applicable | The declarations rule it out |
-| Manual | An SP cannot see it: check it by other means |
-| Recorded | For information |
-| *Not judged* | No verdict yet, with the reason. It is never a pass |
+| Not met | The IdP breaks an obligation of the profile (MUST or MUST NOT). Fix it and repeat the scenarios |
+| Recommendation not followed | Allowed, but the profile advises against it (SHOULD or SHOULD NOT). In the JSON, `departs from a recommendation` |
+| Not judged | No result yet, with the reason. It is never a pass |
+| Met | Tested, and nothing against it was seen. If the requirement is only partly observable, that is all it says |
+| For information | A fact, neither good nor bad. In the JSON, `recorded` |
+| Not applicable | The IdP or the test users lack it, according to the declarations |
+| Manual | The suite cannot see it: check it by other means |
 
 If several scenarios settle a requirement, the worst result counts. If a scenario is repeated,
 only the last attempt counts, and the report says how many there were.

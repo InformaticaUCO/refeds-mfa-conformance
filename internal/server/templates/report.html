@@ -5,10 +5,12 @@
 <meta http-equiv="Content-Security-Policy" content="{{.Policy}}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Report · REFEDS MFA conformance</title>
+<script>{{themeScript}}</script>
 <style>
 {{css "base.css"}}{{css "report.css"}}{{if .Version}}{{css "live.css"}}{{end}}</style>
 </head>
 <body>
+{{template "theme"}}
 <main{{if .Version}} data-version="{{.Version}}"{{end}}>
 <header>
 {{if .Version}}<ul class="links"><li><a href="/">All the scenarios</a></li><li><a href="/report.html" download>Download report.html</a></li><li><a href="/report.json" download>Download report.json</a></li></ul>
@@ -29,48 +31,35 @@
 <section data-panel id="summary" aria-label="Summary">
 <div class="headline {{slug .Headline.Tone}}">
 <h2>{{icon .Headline.Tone}}<span>{{.Headline.Title}}</span></h2>
-{{with .Headline.Details}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </div>
 {{range .Warnings}}<p class="bad">{{.}}</p>
-{{end}}{{with .Stale}}<p class="box warn"><b>{{if eq (len .) 1}}An attempt no longer counts{{else}}{{len .}} attempts no longer count{{end}}</b>, because of a change in the declarations or the clock tolerance: {{template "scenes" .}}.</p>
-{{end}}{{if .Counts}}<ul class="counts" aria-label="Requirements by result">
-{{range .Counts}}<li><a class="count {{slug .Outcome}}" {{if eq .Outcome "manual"}}href="#manual"{{else}}href="#requirements" data-pick="{{slug .Outcome}}"{{end}}>{{icon .Outcome}}<b>{{len .Entries}}</b> {{template "chip" .}}</a></li>
+{{end}}{{if .Counts}}<ul class="statuses" aria-label="Requirements by status">
+{{range .Counts}}<li><a class="count {{slug .Outcome}}" {{if eq .Outcome "manual"}}href="#manual"{{else}}href="#requirements" data-pick="{{slug .Outcome}}"{{end}}>{{icon .Outcome}}{{(status .Outcome).Name}} <b>{{len .Entries}}</b></a> <span>{{(status .Outcome).Meaning}}</span></li>
 {{end}}</ul>
-{{end}}<p class="disclaimer">{{.Disclaimer}}</p>
-{{with .Findings}}
+{{end}}{{with .Unsigned}}<p>{{if eq . 1}}1 result rests{{else}}{{.}} results rest{{end}} on an <b class="flag">unsigned message</b>: nothing proves that the IdP sent it.</p>
+{{end}}{{with .Findings}}
 <h2>Problems <small>{{len .}}</small></h2>
-<p class="meaning">Open each one to see what was tried, what the profile expects and where to look. After a correction, repeat its scenarios.</p>
 <ol class="rows problems">
 {{range .}}{{template "problem" .}}{{end}}</ol>
-{{end}}{{with .Debatable}}
-<h2>Accepted, but debatable</h2>
-<p>The IdP skipped the second factor on a remembered device and still claimed General MFA ({{template "scenes" .}}). The profile can be read as allowing it or as forbidding it. The suite allows it (reading A-1), because someone who has only the password does not have the device.</p>
 {{end}}{{if or .Tasks .Stuck}}
-<h2>Still to be judged</h2>
+<h2>To do</h2>
 <ul class="tasks">
-{{range .Tasks}}<li>
-<h3>{{.Action}} {{if eq .Action "Declare"}}what is missing for {{end}}{{if eq (len .Items) 1}}1 scenario{{else}}{{len .Items}} scenarios{{end}}</h3>
-<p>{{.Why}} {{.Do}}</p>
-<ul>{{range .Items}}<li><a href="#{{.ID}}">{{.ID}} {{.Title}}</a>{{with .Detail}}: {{.}}{{end}}{{if .Settles}} <small>{{if eq .Settles 1}}1 requirement waits{{else}}{{.Settles}} requirements wait{{end}} for a result</small>{{end}}</li>
+{{range .Tasks}}{{$t := .}}<li><b>{{if eq .Action "Declare"}}Declare what is missing for{{else}}{{.Action}}{{end}}</b> {{range $i, $x := .Items}}{{if $i}}{{if $t.Brief}}, {{else}}; {{end}}{{end}}<a href="#{{.ID}}">{{.ID}}{{if not $t.Brief}} {{.Title}}{{end}}</a>{{with .Detail}} ({{.}}){{end}}{{end}}. {{.Why}} {{.Do}}</li>
+{{end}}{{with .Stuck}}<li><b>Not judged:</b> {{range $i, $x := .}}{{if $i}}, {{end}}<a href="#{{.ID}}">{{.ID}}</a>{{end}}. Their scenarios ran, but the case did not come up.{{if $.Findings}} It may when the problems are fixed.{{end}}</li>
 {{end}}</ul>
-</li>
-{{end}}{{with .Stuck}}<li>
-<h3>No occasion to judge {{if eq (len .) 1}}1 requirement{{else}}{{len .}} requirements{{end}}</h3>
-<p>The scenarios ran, but the case did not come up.{{if $.Findings}} It may once the problems above are solved.{{end}}</p>
-<ul>{{range .}}<li><a href="#{{.ID}}">{{.Says}}</a> <small>Judged only when {{.When}}</small></li>
-{{end}}</ul>
-</li>
-{{end}}</ul>
-{{end}}</section>
+{{end}}
+<details class="legend" data-key="terms"><summary>Terms</summary>
+<ul class="terms">{{range terms}}<li>{{.}}</li>
+{{end}}</ul></details>
+<p class="disclaimer">{{.Disclaimer}}</p>
+</section>
 
 <section data-panel id="requirements" aria-label="Requirements">
 <h2>Requirements</h2>
-<p class="meaning">What the profile asks of the IdP, as far as an SP can see. MUST is an obligation; SHOULD, a recommendation.</p>
-<details class="legend" data-key="legend"><summary>What the results mean</summary>
-<dl>{{range .Groups}}<dt>{{template "badge" .Outcome}}</dt><dd>{{.Meaning}}</dd>
-{{end}}</dl></details>
+<p class="meaning">MUST is an obligation; SHOULD, a recommendation.</p>
+<details class="legend" data-key="legend/requirements">{{template "legend"}}</details>
 <form class="tools" role="search" aria-label="Requirements" data-list="requirements" hidden>
-<div class="filters" role="group" aria-label="Show only">{{range .Groups}}<button type="button" class="count {{slug .Outcome}}" name="outcome" value="{{slug .Outcome}}" data-filter="{{slug .Outcome}}" aria-pressed="false">{{icon .Outcome}}<b>{{len .Entries}}</b> {{template "chip" .}}</button>
+<div class="filters" role="group" aria-label="Show only">{{range .Groups}}<button type="button" class="count {{slug .Outcome}}" name="outcome" value="{{slug .Outcome}}" data-filter="{{slug .Outcome}}" aria-pressed="false">{{icon .Outcome}}{{(status .Outcome).Name}} <b>{{len .Entries}}</b></button>
 {{end}}</div>
 <label class="search">Search <input type="search" name="q" autocomplete="off" placeholder="Text or ID"></label>
 <label>Order <select name="order"><option value="severity">worst result first</option><option value="profile">as in the profile</option></select></label>
@@ -84,9 +73,9 @@
 
 <section data-panel id="scenarios" aria-label="Scenarios">
 <h2>Scenarios</h2>
-<p class="meaning">The logins that the suite tries. Each one shows what it tests, what happened, and the messages as they were received.</p>
+<details class="legend" data-key="legend/scenarios">{{template "legend"}}</details>
 <form class="tools" role="search" aria-label="Scenarios" data-list="scenarios" hidden>
-<div class="filters" role="group" aria-label="Show only">{{range .States}}<button type="button" class="count {{slug .Outcome}}" name="state" value="{{slug .Outcome}}" data-filter="{{slug .Outcome}}" aria-pressed="false">{{icon .Outcome}}<b>{{.N}}</b> {{template "state-word" .Outcome}}</button>
+<div class="filters" role="group" aria-label="Show only">{{range .States}}<button type="button" class="count {{slug .Outcome}}" name="state" value="{{slug .Outcome}}" data-filter="{{slug .Outcome}}" aria-pressed="false">{{icon .Outcome}}{{(status .Outcome).Name}} <b>{{.N}}</b></button>
 {{end}}</div>
 <label class="search">Search <input type="search" name="find" autocomplete="off" placeholder="Text, ID or XML"></label>
 <button type="button" name="clear" data-clear disabled>Clear</button>
@@ -99,16 +88,16 @@
 
 <section data-panel id="manual" aria-label="Manual checks">
 <h2>Manual checks</h2>
-{{with .Manual}}<p class="meaning">{{.Meaning}}</p>
+{{with .Manual}}<p class="meaning">{{(status .Outcome).Meaning}}</p>
 <ol class="rows checklist">
 {{range .Entries}}<li class="row" id="{{.ID}}">{{if .Answers}}<details data-key="{{.ID}}"><summary>{{template "check" .}}</summary>
-<div class="body"><ul class="answers">{{range .Answers}}<li>{{.}}</li>{{end}}</ul></div></details>{{else}}<div class="plain">{{template "check" .}}</div>{{end}}</li>
+<div class="body"><ul class="answers">{{range .Answers}}<li>{{uncited .}}</li>{{end}}</ul></div></details>{{else}}<div class="plain">{{template "check" .}}</div>{{end}}</li>
 {{end}}</ol>
 {{end}}</section>
 
 <section data-panel id="settings" aria-label="Settings">
 <h2>Settings</h2>
-<p class="meaning">What the operator declared about the IdP and the test users. It decides which scenarios can run and which requirements apply.</p>
+<p class="meaning">What you declared. It decides which scenarios can run and which requirements apply.</p>
 <table class="settings">
 <tr><th scope="row">D-1</th><td>The IdP offers General MFA</td><td>{{template "yes" .Declarations.General}}</td></tr>
 <tr><th scope="row">D-2</th><td>The IdP offers Phishing-Resistant MFA</td><td>{{template "yes" .Declarations.PHR}}</td></tr>
@@ -116,11 +105,8 @@
 <tr><th scope="row">D-4</th><td>User G can complete General MFA</td><td>{{template "yes" .Declarations.UserG}}</td></tr>
 <tr><th scope="row">D-5</th><td>User P can complete Phishing-Resistant MFA</td><td>{{template "yes" .Declarations.UserP}}</td></tr>
 <tr><th scope="row">D-6</th><td>User P can also complete General MFA</td><td>{{template "yes" .Declarations.UserPGeneral}}</td></tr>
-<tr><th scope="row"></th><td>Clock tolerance: how much the clocks of the IdP and the suite may differ</td><td>{{.Tolerance}}</td></tr>
+<tr><th scope="row"></th><td>Clock tolerance</td><td>{{.Tolerance}}</td></tr>
 </table>
-<h3>Terms</h3>
-<ul class="terms">{{range terms}}<li>{{.}}</li>
-{{end}}</ul>
 </section>
 </main>
 <script>{{reportScript}}</script>
@@ -130,52 +116,40 @@
 
 {{define "yes"}}{{if .}}Declared{{else}}<span class="no">Not declared</span>{{end}}{{end}}
 
-{{define "result-word"}}{{if eq . "conforms under the permissive reading of A-1"}}debatable{{else if eq . "departs from a recommendation"}}recommendation not followed{{else}}{{.}}{{end}}{{end}}
-
-{{define "chip"}}{{if and (eq .Outcome "departs from a recommendation") (ne (len .Entries) 1)}}recommendations not followed{{else}}{{template "result-word" .Outcome}}{{end}}{{end}}
-
-{{define "state-word"}}{{if eq . "not met"}}with a breach{{else if eq . "departs from a recommendation"}}with a recommendation not followed{{else if eq . "not judged"}}without a result{{else if eq . "met"}}without a breach{{else if eq . "not applicable"}}not available{{else}}{{template "result-word" .}}{{end}}{{end}}
-
-{{define "badge"}}<span class="o {{slug .}}">{{icon .}}{{template "result-word" .}}</span>{{end}}
+{{define "legend"}}<summary>What each status means</summary>
+<dl>{{range statuses}}<dt>{{template "outcome" .}}</dt><dd>{{(status .).Meaning}}</dd>
+{{end}}</dl>{{end}}
 
 {{define "scenes"}}{{range $i, $id := .}}{{if $i}}, {{end}}<a href="#{{$id}}">{{$id}}</a>{{end}}{{end}}
 
 {{define "unsigned"}}<strong class="flag">(unsigned message)</strong>{{end}}
 
-{{define "problem-badge"}}<span class="o {{slug .}}">{{icon .}}{{if eq . "not met"}}breach{{else}}recommendation not followed{{end}}</span>{{end}}
-
 {{define "problem"}}<li class="row" id="{{.ID}}">
-<details data-key="{{.ID}}"><summary><h3>{{.Title}}</h3> {{template "problem-badge" .Outcome}}
-<span class="lead">{{.Lead}}{{if .Unsigned}} {{template "unsigned"}}{{end}} <small>{{if eq (len .Scenarios) 1}}Scenario{{else}}Scenarios{{end}} {{range $i, $id := .Scenarios}}{{if $i}}, {{end}}{{$id}}{{end}}</small></span></summary>
+<details data-key="{{.ID}}"><summary><h3>{{.Title}}{{if .Unsigned}} {{template "unsigned"}}{{end}}</h3> {{template "outcome" .Outcome}}</summary>
 <div class="body">
-{{if .Rows}}<table class="happened">
-<thead><tr><th scope="col">Scenario</th><th scope="col">The test asked for</th><th scope="col">The user completed</th><th scope="col">The IdP answered</th></tr></thead>
-<tbody>{{range .Rows}}<tr><td data-label="Scenario"><a href="#{{.Scenario}}">{{.Scenario}}</a></td>{{template "happened" .}}</tr>
-{{end}}</tbody></table>{{end}}
 <dl>
-<dt>The profile expects</dt><dd>{{.Expects}}{{with .Sections}} <span class="sections">({{range $i, $s := .}}{{if $i}}, {{end}}§{{$s}}{{end}})</span>{{end}}</dd>
-{{with .Consequence}}<dt>What it means for an SP</dt><dd>{{.}}</dd>
-{{end}}{{with .Look}}<dt>Where to look at the IdP</dt><dd>{{.}}</dd>
-{{end}}<dt>Requirements affected</dt><dd><ul>{{range .Told}}<li><a href="#{{.Entry}}">{{.Says}}</a> <small>{{.Entry}}</small></li>
-{{end}}</ul></dd>
-{{with .Terms}}<dt>Terms</dt><dd>{{range $i, $x := .}}{{if $i}}<br>{{end}}{{$x}}{{end}}</dd>
-{{end}}</dl>
-<details class="judged" data-key="{{.ID}}/judged"><summary>How it was judged</summary>
-<p class="hint">Each result of the suite behind this problem. The rules are in <code>docs/scenarios.md</code>, in the repository of the suite.</p>
-<ul>{{range .Verdicts}}<li>{{.Scenario}}, {{.Entry}}{{with .Rule}}, rule {{.}}{{end}}: {{.Reason}}{{if .Unsigned}} {{template "unsigned"}}{{end}}</li>
-{{end}}</ul></details>
+{{with .Example}}<dt>Requested</dt><dd>{{.Asked}}</dd>
+<dt>The user completed</dt><dd>{{.Completed}}</dd>
+<dt>The IdP answered</dt><dd>{{template "answer" .}}</dd>
+{{end}}<dt>It {{if eq .Outcome "not met"}}must{{else}}should{{end}}</dt><dd>{{.Should}}</dd>
+{{with .Look}}<dt>Where to look</dt><dd>{{.}}</dd>
+{{end}}<dt>Seen in</dt><dd>{{with .Example}}<a href="#{{.Scenario}}">{{.Scenario}}</a>{{end}}{{with .Also}}{{if $.Example}}, and the same in {{end}}{{template "scenes" .}}{{end}}</dd>
+<dt>Requirements</dt><dd>{{template "scenes" .Entries}}</dd>
+</dl>
 </div></details>
 </li>
 {{end}}
 
-{{define "happened"}}<td data-label="The test asked for">{{.Asked}}</td><td data-label="The user completed">{{.Completed}}</td><td data-label="The IdP answered">{{.Answer}}{{if .Values}}{{if .Success}} with {{else}}, with an assertion of {{end}}{{range $i, $v := .Values}}{{if $i}} and {{end}}{{$v.Name}} <code>{{$v.Raw}}</code>{{end}}{{end}}{{with .Note}}<br>{{.}}{{end}}{{if .Unsigned}} {{template "unsigned"}}{{end}}</td>{{end}}
+{{define "answer"}}{{.Answer}}{{if .Values}}{{if .Success}} with {{else}}, with an assertion of {{end}}{{range $i, $v := .Values}}{{if $i}} and {{end}}{{with $v.Name}}{{.}}{{else}}<code>{{$v.Raw}}</code>{{end}}{{end}}{{end}}{{with .Note}}. {{.}}{{end}}{{if .Unsigned}} {{template "unsigned"}}{{end}}{{end}}
+
+{{define "happened"}}<td data-label="Requested">{{.Asked}}</td><td data-label="The user completed">{{.Completed}}</td><td data-label="The IdP answered">{{template "answer" .}}</td>{{end}}
 
 {{define "requirement"}}<li class="row" id="{{.ID}}" data-outcomes="{{slug .Outcome}}" data-index="{{.Index}}">
-<details data-key="{{.ID}}"><summary><span class="text">{{.Says}}</span> <span class="level">{{.Level}}</span> <code class="id">{{.ID}}</code> {{template "badge" .Outcome}}</summary>
+<details data-key="{{.ID}}"><summary><span class="text">{{.Says}}</span> <span class="level">{{.Level}}</span> <code class="id">{{.ID}}</code> {{template "outcome" .Outcome}}</summary>
 <div class="body">
-{{if .Told}}<ul class="told">{{range .Told}}<li><a href="#{{.Scenario}}">{{.Scenario}} {{.Scene}}</a> <span>{{template "words" .}}</span> {{template "badge" .Outcome}}</li>
+{{if .Told}}<ul class="told">{{range .Told}}<li><a href="#{{.Scenario}}">{{.Scenario}} {{.Scene}}</a> <span>{{template "words" .}}</span> {{template "outcome" .Outcome}}</li>
 {{end}}</ul>{{end}}
-<p class="hint">{{if eq .Outcome "not applicable"}}The settings rule it out. {{end}}Section {{.Section}} of the profile.{{with .When}} It can be judged when {{.}}.{{end}}</p>
+<p class="hint">Section {{.Section}} of the profile.{{if eq .Outcome "not judged"}}{{with .When}} It can be judged when {{.}}.{{end}}{{end}}</p>
 </div></details>
 </li>
 {{end}}
@@ -185,22 +159,21 @@
 {{define "check"}}<span class="text">{{.Text}}</span> <span class="level">{{.Level}}</span> <code class="id">{{.ID}}</code> {{template "outcome" .Outcome}}{{end}}
 
 {{define "scenario"}}<li class="row" id="{{.ID}}" data-outcomes="{{slug .Tone}}">
-<details data-key="{{.ID}}"><summary><code class="id">{{.ID}}</code> <span class="text">{{.Title}}</span> <span class="o {{slug .Tone}}">{{icon .Tone}}{{.Result}}</span></summary>
+<details data-key="{{.ID}}"><summary><code class="id">{{.ID}}</code> <span class="text">{{.Title}}</span> <span class="o {{slug .Tone}}">{{icon .Tone}}{{(status .Tone).Name}}{{with .Result}}: {{.}}{{end}}</span></summary>
 <div class="body">
 <p class="tests">{{.Tests}}</p>
-{{with .Do}}<p class="hint">The tester has to do this: {{.}}.</p>
-{{end}}{{if gt .Attempts 1}}<p class="hint">It was tried {{.Attempts}} times. Only the last one counts.</p>
-{{end}}{{if .Rows}}<h4>What happened</h4>
-<table class="happened">
-<thead><tr><th scope="col">Login</th><th scope="col">The test asked for</th><th scope="col">The user completed</th><th scope="col">The IdP answered</th></tr></thead>
+{{with .Do}}<p class="hint">To do it: {{.}}.</p>
+{{end}}{{if gt .Attempts 1}}<p class="hint">Tried {{.Attempts}} times. Only the last one counts.</p>
+{{end}}{{if .Rows}}<table class="happened">
+<thead><tr><th scope="col">Login</th><th scope="col">Requested</th><th scope="col">The user completed</th><th scope="col">The IdP answered</th></tr></thead>
 <tbody>{{range $i, $r := .Rows}}<tr><td data-label="Login">{{inc $i}}</td>{{template "happened" $r}}</tr>
 {{end}}</tbody></table>
 {{end}}{{if or .Told .Why .Problems}}<h4>Result</h4>
 {{end}}{{range .Why}}<p>{{.Why}}{{with .Detail}} ({{.}}){{end}} {{.Do}}</p>
-{{end}}{{range .Problems}}<p>{{template "problem-badge" .Outcome}} <a href="#{{.ID}}">{{.Title}}</a>. <small>It affects {{template "scenes" .Entries}}.</small></p>
-{{end}}{{if .Told}}<ul class="told">{{range .Told}}<li><a href="#{{.Entry}}">{{.Says}}</a> <span>{{template "words" .}}</span> {{template "badge" .Outcome}}</li>
+{{end}}{{range .Problems}}<p>{{template "outcome" .Outcome}} <a href="#{{.ID}}">{{.Title}}</a> <small>{{template "scenes" .Entries}}</small></p>
+{{end}}{{if .Told}}<ul class="told">{{range .Told}}<li><a href="#{{.Entry}}">{{.Says}}</a> <span>{{template "words" .}}</span> {{template "outcome" .Outcome}}</li>
 {{end}}</ul>{{end}}{{with .Notes}}<h4>Notes</h4>
-<ul>{{range .}}<li>{{.}}</li>
+<ul>{{range .}}<li>{{uncited .}}</li>
 {{end}}</ul>{{end}}
 {{$id := .ID}}{{range $i, $x := .Exchanges}}{{if not .Sent.IsZero}}<section class="exchange">
 <h4>Login {{inc $i}}: times and messages</h4>

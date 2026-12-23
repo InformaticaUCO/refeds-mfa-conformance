@@ -362,8 +362,8 @@ func TestTimes(t *testing.T) {
 		{name: "another clock", id: "S-10", turns: []turn{first, {secondF, secondF, assertion(at(1, 0), GeneralID), 0, slow}}, why: "clock", want: none, quiet: true},
 		{name: "all asked for again, first time", id: "S-10", turns: []turn{first, {gen, gen, assertion(at(0, 5*time.Second), GeneralID), 0, 0}}, want: map[string]Outcome{"R-4.2.4-a": Recorded}},
 
-		{name: "another clock", id: "S-18", turns: []turn{first, {nothing, nil, assertion(at(1, 0), GeneralID), 0, slow}}, why: "clock", want: map[string]Outcome{"R-4.2.2.1-a": Permissive, "R-4.2.4-b": NotJudged, "R-4.2.4-a": NotJudged}},
-		{name: "password asked for again", id: "S-18", turns: []turn{first, {pwAgain, pwAgain, assertion(at(1, 5*time.Second), GeneralID), 0, 0}}, why: "password was asked for again", want: map[string]Outcome{"R-4.2.2.1-a": Permissive, "R-4.2.4-b": NotJudged}},
+		{name: "another clock", id: "S-18", turns: []turn{first, {nothing, nil, assertion(at(1, 0), GeneralID), 0, slow}}, why: "clock", want: map[string]Outcome{"R-4.2.2.1-a": Met, "R-4.2.4-b": NotJudged, "R-4.2.4-a": NotJudged}},
+		{name: "password asked for again", id: "S-18", turns: []turn{first, {pwAgain, pwAgain, assertion(at(1, 5*time.Second), GeneralID), 0, 0}}, why: "password was asked for again", want: map[string]Outcome{"R-4.2.2.1-a": Met, "R-4.2.4-b": NotJudged}},
 		{name: "General and another value", id: "S-18", turns: []turn{first, {nothing, nil, assertion(at(0, 0), GeneralID, passOnly), 0, 0}}, fails: []string{"R-4.2.2.1-d"}, want: map[string]Outcome{"R-4.2.2.1-a": NotJudged}},
 	})
 }
@@ -379,7 +379,7 @@ func TestVerdictsKeepTheirOrder(t *testing.T) {
 }
 
 func TestWorst(t *testing.T) {
-	order := []Outcome{NotMet, Departs, Permissive, Met, Recorded}
+	order := []Outcome{NotMet, Departs, Met, Recorded}
 	for i, o := range order {
 		var vs []Verdict
 		for _, p := range slices.Backward(order[i:]) {

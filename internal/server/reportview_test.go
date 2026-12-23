@@ -37,25 +37,22 @@ func TestHeadline(t *testing.T) {
 		warnings []string
 		tone     suite.Outcome
 		title    string
-		detail   string
 	}{
-		{"all met", []suite.Outcome{suite.Met, suite.Met}, nil, suite.Met, "No breach found in what was judged", ""},
-		{"manual and not applicable count for nothing", []suite.Outcome{suite.Met, suite.Manual, suite.NotApplicable}, nil, suite.Met, "No breach found in what was judged", "1 manual check"},
-		{"one breach", []suite.Outcome{suite.Met, suite.NotMet}, nil, suite.NotMet, "1 breach of the profile found", "1 requirement is not met"},
-		{"breaches come first", []suite.Outcome{suite.NotMet, suite.NotMet, suite.Departs, suite.NotJudged}, nil, suite.NotMet, "2 breaches of the profile found", "1 of 4 requirements without a result"},
-		{"departures next to a breach", []suite.Outcome{suite.NotMet, suite.Departs}, nil, suite.NotMet, "1 breach of the profile found", "1 more problem departs from a recommendation"},
-		{"departure", []suite.Outcome{suite.Met, suite.Departs}, nil, suite.Departs, "1 departure from the recommendations of the profile", "No breach of a requirement"},
-		{"half done", []suite.Outcome{suite.Met, suite.NotJudged, suite.NotJudged, suite.Manual}, nil, suite.NotJudged, "Incomplete: 2 of 3 requirements without a result", "No breach found in what was judged"},
-		{"not judged beats permissive", []suite.Outcome{suite.Permissive, suite.NotJudged}, nil, suite.NotJudged, "Incomplete: 1 of 2 requirements without a result", ""},
-		{"permissive", []suite.Outcome{suite.Met, suite.Permissive}, nil, suite.Permissive, "No breach found, but one point is debatable", ""},
-		{"wrong declarations", []suite.Outcome{suite.Met}, []string{"S-18: D-3 did not hold"}, suite.Departs, "No breach found, but the declarations do not match the answers", ""},
-		{"empty", nil, nil, suite.NotJudged, "Nothing is judged yet", ""},
+		{"all met", []suite.Outcome{suite.Met, suite.Met}, nil, suite.Met, "No problem found in what was judged"},
+		{"manual and not applicable count for nothing", []suite.Outcome{suite.Met, suite.Manual, suite.NotApplicable}, nil, suite.Met, "No problem found in what was judged"},
+		{"not met", []suite.Outcome{suite.Met, suite.NotMet, suite.Departs}, nil, suite.NotMet, "The IdP does not meet the profile"},
+		{"not met, half done", []suite.Outcome{suite.NotMet, suite.NotJudged}, nil, suite.NotMet, "The IdP does not meet the profile, and the test is incomplete"},
+		{"recommendation", []suite.Outcome{suite.Met, suite.Departs}, nil, suite.Departs, "The IdP does not follow every recommendation"},
+		{"recommendation, half done", []suite.Outcome{suite.NotJudged, suite.Departs}, nil, suite.Departs, "The IdP does not follow every recommendation, and the test is incomplete"},
+		{"half done", []suite.Outcome{suite.Met, suite.NotJudged, suite.NotJudged, suite.Manual}, nil, suite.NotJudged, "Incomplete: no problem found so far"},
+		{"wrong declarations", []suite.Outcome{suite.Met}, []string{"S-18: D-3 did not hold"}, suite.Departs, "No problem found, but the declarations do not match the answers"},
+		{"empty", nil, nil, suite.NotJudged, "Nothing is judged yet"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := reportOf(c.outcomes...)
 			r.Warnings = c.warnings
 			h := newReportView(r).Headline
-			if h.Tone != c.tone || h.Title != c.title || !strings.Contains(strings.Join(h.Details, "\n"), c.detail) {
+			if h.Tone != c.tone || h.Title != c.title {
 				t.Errorf("%+v", h)
 			}
 		})
@@ -63,7 +60,7 @@ func TestHeadline(t *testing.T) {
 }
 
 func TestHeadlineIsHonest(t *testing.T) {
-	all := []suite.Outcome{suite.Met, suite.NotMet, suite.Departs, suite.Permissive, suite.NotApplicable, suite.Manual, suite.Recorded, suite.NotJudged}
+	all := []suite.Outcome{suite.Met, suite.NotMet, suite.Departs, suite.NotApplicable, suite.Manual, suite.Recorded, suite.NotJudged}
 	for mix := range 1 << len(all) {
 		var os []suite.Outcome
 		for i, o := range all {
@@ -73,23 +70,26 @@ func TestHeadlineIsHonest(t *testing.T) {
 		}
 		h := newReportView(reportOf(os...)).Headline
 		bad := slices.ContainsFunc(os, func(o suite.Outcome) bool {
-			return o == suite.NotMet || o == suite.Departs || o == suite.Permissive || o == suite.NotJudged
+			return o == suite.NotMet || o == suite.Departs || o == suite.NotJudged
 		})
 		if h.Tone == suite.Met && bad {
 			t.Errorf("%v is green", os)
 		}
-		text := strings.ToLower(h.Title + strings.Join(h.Details, " "))
+		text := strings.ToLower(h.Title)
 		if strings.Contains(text, "certified") || strings.Contains(text, "passed") {
 			t.Errorf("%v: %s", os, text)
 		}
 	}
 }
 
-func TestHeadlineCountsUnsigned(t *testing.T) {
+func TestUnsignedResultsAreCounted(t *testing.T) {
 	r := reportOf(suite.Met, suite.Met)
 	r.Entries[0].Verdicts = []suite.Verdict{{Outcome: suite.Met, Unsigned: true}}
-	if h := newReportView(r).Headline; !strings.Contains(strings.Join(h.Details, "\n"), "1 result rests on an unsigned message") {
-		t.Errorf("%+v", h)
+	if n := newReportView(r).Unsigned; n != 1 {
+		t.Errorf("%d", n)
+	}
+	if page := visible(rendered(t, r)); !strings.Contains(page, "nothing proves that the IdP sent") {
+		t.Error("it is not told")
 	}
 }
 
@@ -112,7 +112,7 @@ func TestScenariosLeftAreNotGreen(t *testing.T) {
 }
 
 func TestGroups(t *testing.T) {
-	r := reportOf(suite.Met, suite.Manual, suite.NotJudged, suite.NotMet, suite.Met, suite.Departs, suite.NotApplicable, suite.Recorded, suite.Permissive, suite.NotMet)
+	r := reportOf(suite.Met, suite.Manual, suite.NotJudged, suite.NotMet, suite.Met, suite.Departs, suite.NotApplicable, suite.Recorded, suite.NotMet)
 	v := newReportView(r)
 	var got, order []string
 	for _, g := range v.Groups {
@@ -120,28 +120,25 @@ func TestGroups(t *testing.T) {
 		for _, e := range g.Entries {
 			s += " " + e.ID
 		}
-		if g.Meaning == "" {
-			t.Errorf("%s is not explained", g.Outcome)
-		}
 		got = append(got, s)
 	}
-	want := []string{"not met: R-d R-j", "departs from a recommendation: R-f", "not judged: R-c", "conforms under the permissive reading of A-1: R-i", "met: R-a R-e", "recorded: R-h", "not applicable: R-g"}
+	want := []string{"not met: R-d R-i", "departs from a recommendation: R-f", "not judged: R-c", "met: R-a R-e", "recorded: R-h", "not applicable: R-g"}
 	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 	for _, e := range v.Requirements {
 		order = append(order, e.ID)
 	}
-	if strings.Join(order, " ") != "R-d R-j R-f R-c R-i R-a R-e R-h R-g" {
+	if strings.Join(order, " ") != "R-d R-i R-f R-c R-a R-e R-h R-g" {
 		t.Errorf("%q", order)
 	}
 	if len(v.Manual.Entries) != 1 || v.Manual.Entries[0].ID != "R-b" {
 		t.Errorf("manual: %+v", v.Manual)
 	}
-	if v.Groups[0].Entries[1].Index != 9 {
+	if v.Groups[0].Entries[1].Index != 8 {
 		t.Error("the order of the profile is lost")
 	}
-	if n := len(v.Counts()); n != 8 {
+	if n := len(v.Counts()); n != 7 {
 		t.Errorf("%d counters", n)
 	}
 }
@@ -185,16 +182,16 @@ func TestScenarioInWords(t *testing.T) {
 		played("S-18", turn{pw, pw, asserts(at, passwordClass)}, turn{nil, nil, asserts(at, suite.GeneralID)}),
 		&suite.Attempt{Scenario: "S-14", Exchanges: []*suite.Exchange{{Request: suite.PHR}, {Request: suite.General}}})
 	want := map[string]string{
-		"S-01": "recorded: Recorded",
-		"S-02": "met: No breach found",
-		"S-03": "not met: 1 breach",
-		"S-04": "not met: 1 breach",
-		"S-05": "not applicable: Not available: it needs D-2, D-5",
-		"S-08": "not judged: Its attempt no longer counts: it needs D-2, D-5",
-		"S-09": "not judged: Not run",
-		"S-10": "not met: 1 breach, to be repeated",
-		"S-14": "not judged: Its attempt no longer counts: repeat it",
-		"S-18": "conforms under the permissive reading of A-1: Accepted, but debatable",
+		"S-01": "recorded: ",
+		"S-02": "met: ",
+		"S-03": "not met: ",
+		"S-04": "not met: ",
+		"S-05": "not applicable: needs D-2, D-5",
+		"S-08": "not judged: the attempt no longer counts",
+		"S-09": "not judged: not run",
+		"S-10": "not met: to be repeated",
+		"S-14": "not judged: the attempt no longer counts",
+		"S-18": "met: ",
 	}
 	v := newReportView(r)
 	for _, s := range v.Scenarios {
@@ -205,8 +202,8 @@ func TestScenarioInWords(t *testing.T) {
 			t.Errorf("%+v, %+v", s.Rows, s.Problems)
 		}
 	}
-	if !slices.Equal(v.Debatable, []string{"S-18"}) || !slices.Equal(v.Stale, []string{"S-08", "S-14"}) {
-		t.Errorf("debatable %q, stale %q", v.Debatable, v.Stale)
+	if !slices.Equal(v.Stale, []string{"S-08", "S-14"}) {
+		t.Errorf("stale %q", v.Stale)
 	}
 }
 
@@ -278,18 +275,20 @@ func TestOnlyOurScriptsAreAllowed(t *testing.T) {
 		_, body, h := c.do(http.MethodGet, path, "", "")
 		return body, h.Get("Content-Security-Policy")
 	}
-	pages := map[string]page{"saved": {file.String(), "", []string{reportJS}, false, true}}
+	pages := map[string]page{"saved": {file.String(), "", []string{themeJS, reportJS}, false, true}}
 	for path, p := range map[string]page{
-		"/":               {scripts: []string{liveJS}, live: true},
-		"/scenarios/S-03": {scripts: []string{liveJS}, live: true},
-		"/report":         {scripts: []string{reportJS, liveJS}, live: true, meta: true},
-		"/report.html":    {scripts: []string{reportJS}, meta: true},
+		"/":               {scripts: []string{themeJS, liveJS}, live: true},
+		"/configuration":  {scripts: []string{themeJS}},
+		"/scenarios/none": {scripts: []string{themeJS}},
+		"/scenarios/S-03": {scripts: []string{themeJS, liveJS}, live: true},
+		"/report":         {scripts: []string{themeJS, reportJS, liveJS}, live: true, meta: true},
+		"/report.html":    {scripts: []string{themeJS, reportJS}, meta: true},
 	} {
 		p.body, p.header = get(path)
 		pages[path] = p
 	}
 	c.reboot()
-	closed := page{scripts: []string{liveJS}, live: true}
+	closed := page{scripts: []string{themeJS, liveJS}, live: true}
 	closed.body, closed.header = get("/report")
 	pages["/report, closed"] = closed
 
@@ -307,7 +306,7 @@ func TestOnlyOurScriptsAreAllowed(t *testing.T) {
 			policies = append(policies, p.header)
 		}
 		meta := metaCSP.FindStringSubmatchIndex(p.body)
-		if (meta != nil) != p.meta || meta != nil && meta[0] > strings.Index(p.body, "<style") {
+		if (meta != nil) != p.meta || meta != nil && (meta[0] > strings.Index(p.body, "<style") || meta[0] > strings.Index(p.body, "<script")) {
 			t.Fatalf("%s: policy in the page: %v", name, meta)
 		}
 		if meta != nil {
@@ -318,9 +317,6 @@ func TestOnlyOurScriptsAreAllowed(t *testing.T) {
 				t.Errorf("%s: %s", name, policy)
 			}
 		}
-	}
-	if _, policy := get("/scenarios/none"); strings.Contains(policy, "script-src") {
-		t.Error("a page without a script allows one")
 	}
 }
 
@@ -338,7 +334,7 @@ func TestReportIsOneFile(t *testing.T) {
 
 func TestScriptsNeverBuildHTML(t *testing.T) {
 	bad := []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "createContextualFragment", "setHTML", "eval(", "Function(", "createElement", "</script", "<!--"}
-	for name, js := range map[string]string{"report": reportJS, "live": liveJS} {
+	for name, js := range map[string]string{"report": reportJS, "live": liveJS, "theme": themeJS} {
 		for _, b := range bad {
 			if strings.Contains(js, b) {
 				t.Errorf("%s in the script %s", b, name)
@@ -367,6 +363,132 @@ func badReport() *suite.Report {
 	claim := turn{gen, pw, asserts(at, suite.GeneralID)}
 	return judged(everything, played("S-08", turn{res, res, asserts(at, suite.PHRID)}), played("S-04", claim), played("S-07", claim), played("S-03", turn{gen, gen, asserts(at, "<b>evil</b>")}),
 		played("S-21", turn{pw, pw, asserts(at, passwordClass)}))
+}
+
+var tag = regexp.MustCompile(`(?s)<style>.*?</style>|<pre.*?</pre>|<[^>]*>`)
+
+// visible is the text of a page, also the folded one, without the XML.
+func visible(page string) string { return html.UnescapeString(tag.ReplaceAllString(page, " ")) }
+
+// Each status has one name on the page, and its meaning is in every tab that shows it.
+func TestStatusesAreExplained(t *testing.T) {
+	names := map[string]bool{}
+	for _, o := range severity {
+		s := statuses[o]
+		if s.Name == "" || s.Meaning == "" || names[s.Name] {
+			t.Errorf("%s: %+v", o, s)
+		}
+		names[s.Name] = true
+	}
+	if len(statuses) != len(severity) {
+		t.Error("a status that does not exist")
+	}
+	page := rendered(t, badReport())
+	for _, id := range []string{"summary", "requirements", "scenarios"} {
+		panel := page[strings.Index(page, `<section data-panel id="`+id+`"`):]
+		panel = panel[:strings.Index(panel, "<ol")]
+		for _, o := range []suite.Outcome{suite.NotMet, suite.Departs, suite.NotJudged, suite.Met, suite.Recorded, suite.Manual} {
+			if text := visible(panel); !strings.Contains(text, statuses[o].Name) || !strings.Contains(text, statuses[o].Meaning) {
+				t.Errorf("%s does not say what %q means", id, o)
+			}
+		}
+	}
+	if other := regexp.MustCompile(`(?i)breach|departs|debatable|recorded`).FindString(visible(page)); other != "" {
+		t.Errorf("%q is another name for a status", other)
+	}
+}
+
+// Our decisions are the rules. Their reasoning is in docs/.
+func TestReportStatesTheRules(t *testing.T) {
+	doubt := regexp.MustCompile(`(?i)\bA-\d+\b|debatable|the suite (accepts|allows|reads|applies)|\breading\b|\bdecision\b`)
+	checked := map[string]bool{}
+	check := func(text string) {
+		t.Helper()
+		if checked[text] {
+			return
+		}
+		checked[text] = true
+		if m := doubt.FindString(text); m != "" {
+			t.Errorf("%q in %q", m, text)
+		}
+	}
+	for _, p := range problemList {
+		check(p.Title + " " + p.Should)
+	}
+	for _, s := range reasonTexts {
+		check(s)
+	}
+	for _, a := range advices {
+		check(a.Why + " " + a.Do)
+	}
+	eachCase(func(r *suite.Report) {
+		s := r.Scenarios[0]
+		for _, v := range s.Verdicts {
+			if !checked[v.Reason] {
+				checked[v.Reason] = true
+				check(uncited(v.Reason) + " " + inPlainWords(v.Reason))
+			}
+		}
+		for _, x := range slices.Concat(s.Notes, s.NotJudged) {
+			check(uncited(x))
+		}
+		for _, f := range newFindings(r) {
+			check(f.Look)
+		}
+	})
+	at := began(0).Add(5 * time.Second)
+	r := judged(everything, played("S-14", turn{gen, gen, asserts(at, suite.GeneralID)}, turn{nil, nil, asserts(at, suite.GeneralID)}),
+		played("S-18", turn{pw, pw, asserts(at, passwordClass)}, turn{nil, nil, asserts(at.Add(-24*time.Hour), suite.GeneralID)}))
+	check(visible(rendered(t, r)))
+}
+
+// The page shows one case of a problem and names the other scenarios.
+func TestProblemIsShort(t *testing.T) {
+	r := badReport()
+	page := rendered(t, r)
+	f := newFindings(r)[0]
+	if f.Kind != "false-general" || !slices.Equal(f.Also(), []string{"S-07"}) {
+		t.Fatalf("%s, %q", f.Kind, f.Also())
+	}
+	row := page[strings.Index(page, `id="`+f.ID+`"`):]
+	text := strings.Join(strings.Fields(visible(row[:strings.Index(row, "</li>")])), " ")
+	for _, want := range []string{f.Title, "not met", "General MFA", "The password, but not the second factor", "Success with General MFA", f.Should, f.Look, "S-04", "S-07", "R-4.2.2.1-d", "R-4.2.2.3-a"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%q is missing in %q", want, text)
+		}
+	}
+	if n := len(strings.Fields(text)); n > 110 {
+		t.Errorf("%d words: %s", n, text)
+	}
+}
+
+// Light unless the reader chooses, and without JS there is nothing to choose with.
+func TestTheme(t *testing.T) {
+	c := setup(t)
+	c.post("/reports", nil)
+	css, err := assets.ReadFile("assets/base.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(css), "prefers-color-scheme") || !regexp.MustCompile(`(?s)^[^}]*:root \{\s*color-scheme: light;`).Match(css) || !strings.Contains(string(css), "@media print { :root { color-scheme: light !important; } }") {
+		t.Error("the system chooses the theme")
+	}
+	for _, path := range []string{"/", "/configuration", "/scenarios/S-03", "/scenarios/none", "/report", "/report.html"} {
+		_, body, _ := c.do(http.MethodGet, path, "", "")
+		head, rest, _ := strings.Cut(body, "<body>")
+		control := regexp.MustCompile(`(?s)<div class="theme" hidden>.*?</div>`).FindString(rest)
+		if !strings.Contains(head, themeJS) || strings.Index(head, themeJS) > strings.Index(head, "<style") {
+			t.Errorf("%s: the theme comes after the first paint", path)
+		}
+		for _, o := range []string{"light", "dark", "system"} {
+			if !strings.Contains(control, `<option value="`+o+`"`) {
+				t.Errorf("%s: no way to choose %s", path, o)
+			}
+		}
+		if main := strings.Index(rest, "<main"); main < strings.Index(rest, `class="theme"`) {
+			t.Errorf("%s: a live update would replace the control", path)
+		}
+	}
 }
 
 // Without JS nothing is hidden for good: every control that needs it is hidden instead.
@@ -428,7 +550,7 @@ func TestLinksLead(t *testing.T) {
 		if ids[f.ID] != 1 || !links[f.ID] {
 			t.Errorf("%s has no place, or nothing leads to it", f.ID)
 		}
-		if !strings.Contains(page, f.Title) || !strings.Contains(page, html.EscapeString(f.Lead)) && !strings.Contains(page, f.Lead) {
+		if !strings.Contains(page, f.Title) {
 			t.Errorf("%s is not told", f.ID)
 		}
 	}
@@ -455,7 +577,7 @@ func TestReportIsHonest(t *testing.T) {
 	r := badReport()
 	page := rendered(t, r)
 	r.Disclaimer = suite.Disclaimer
-	for _, want := range []string{suite.Disclaimer, "never a pass", "No breach was found. If the requirement is only partly observable, that is all it says."} {
+	for _, want := range []string{suite.Disclaimer, "not a pass", "Tested, and nothing against it was seen."} {
 		if !strings.Contains(page, want) {
 			t.Errorf("%q is missing", want)
 		}

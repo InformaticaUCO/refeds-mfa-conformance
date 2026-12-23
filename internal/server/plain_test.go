@@ -59,7 +59,7 @@ func TestEveryReasonIsInPlainWords(t *testing.T) {
 	if a := adviceFor("exchange 1: the answers are from before the response: confirm or correct them now that it has arrived"); a.Action != finish || !strings.Contains(a.Do, "confirm") {
 		t.Errorf("the login is over: %+v", a)
 	}
-	if a := adviceFor("something new"); a.Action == none || !strings.Contains(a.Why, "something new") {
+	if a := adviceFor("something new"); a.Action == none || !strings.Contains(a.Why, "Something new") {
 		t.Errorf("an unknown reason is hidden: %+v", a)
 	}
 }

@@ -204,7 +204,7 @@ func TestEveryFailureIsInOneFinding(t *testing.T) {
 			if _, ok := problems[f.Kind]; !ok {
 				t.Fatalf("no text for %+v", f.Verdicts)
 			}
-			if f.Title == "" || f.Lead == "" || f.Expects == "" || len(f.Rows) == 0 || len(f.Entries) == 0 {
+			if f.Title == "" || f.Should == "" || len(f.Rows) == 0 || len(f.Entries) == 0 {
 				t.Fatalf("incomplete: %+v", f)
 			}
 		}
@@ -293,7 +293,7 @@ func TestFindingsWorstFirst(t *testing.T) {
 func TestVerdictWithoutATextIsKept(t *testing.T) {
 	r := &suite.Report{Tolerance: "1m0s", Scenarios: []suite.ScenarioReport{{ID: "S-03", Verdicts: []suite.Verdict{{Entry: "R-4.1-a", Scenario: "S-03", Outcome: suite.NotMet, Rule: "C-99", Reason: "something new"}}}}}
 	fs := newFindings(r)
-	if len(fs) != 1 || len(fs[0].Verdicts) != 1 || !strings.Contains(fs[0].Title+fs[0].Lead, "something new") {
+	if len(fs) != 1 || len(fs[0].Verdicts) != 1 || !strings.Contains(fs[0].Title, "Something new") {
 		t.Errorf("%+v", fs)
 	}
 }
@@ -324,7 +324,7 @@ func TestHintsFollowFromTheEvidence(t *testing.T) {
 	look := func(id string, turns ...turn) string {
 		return newFindings(judged(everything, played(id, turns...)))[0].Look
 	}
-	if got := look("S-04", turn{gen, pw, asserts(at, suite.GeneralID)}); !strings.Contains(got, "asked for the missing factor") {
+	if got := look("S-04", turn{gen, pw, asserts(at, suite.GeneralID)}); !strings.Contains(got, "cancels or fails") {
 		t.Error(got)
 	}
 	if got := look("S-04", turn{pw, pw, asserts(at, suite.GeneralID)}); !strings.Contains(got, "did not ask for the missing factor") {

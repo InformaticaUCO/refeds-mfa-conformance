@@ -19,18 +19,19 @@ h4 { font-size: .9375rem; margin: var(--s4) 0 var(--s1); }
 .headline { margin-top: var(--s6); }
 .headline h2 { display: flex; gap: .4em; margin: 0; font-size: clamp(1.4rem, 1rem + 2vw, 2rem); color: var(--o); }
 .headline h2 .icon { margin-top: .125em; }
-.headline ul { margin: var(--s2) 0 var(--s4); padding: 0; list-style: none; }
-.counts, .filters { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.statuses { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: var(--s1) var(--s4); margin: var(--s4) 0; padding: 0; list-style: none; }
+.statuses li { display: contents; }
+.statuses a { justify-self: start; }
+.filters { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
 .count { display: inline-flex; align-items: center; gap: .4em; padding: .3rem .6rem; border: 1px solid var(--line); border-radius: var(--radius); color: var(--o); font-size: .9375rem; text-decoration: none; }
 .count:hover { border-color: var(--o); }
 .count[aria-pressed=true] { background: var(--o-bg); border-color: var(--o); box-shadow: inset 0 0 0 1px var(--o); }
 .disclaimer { color: var(--muted); font-size: .9375rem; }
 
 .tasks { margin: 0; padding: 0; list-style: none; }
-.tasks > li { padding: var(--s3) 0; border-top: 1px solid var(--line); }
-.tasks p { margin: 0 0 var(--s1); }
-.tasks ul { margin: 0; padding-left: 1.2em; }
-.tasks small, .problems small { color: var(--muted); }
+.tasks > li { padding: var(--s2) 0; border-top: 1px solid var(--line); }
+.problems dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s4); }
+.problems dt { margin: 0; }
 
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: var(--s4) 0; }
 .filters { flex-basis: 100%; }
@@ -38,14 +39,14 @@ h4 { font-size: .9375rem; margin: var(--s4) 0 var(--s1); }
 .search input { flex: 1; min-width: 0; }
 .status { color: var(--muted); font-size: .875rem; }
 .meaning { margin: 0 0 var(--s2); color: var(--muted); font-size: .9375rem; }
-.legend > summary, .judged > summary, .xml > summary { cursor: pointer; width: fit-content; color: var(--accent); }
+.legend { margin: var(--s4) 0; }
+.legend > summary, .xml > summary { cursor: pointer; width: fit-content; color: var(--accent); }
 
 .rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .row { border-bottom: 1px solid var(--line); }
 .row > details > summary, .plain { display: grid; align-items: baseline; gap: 0 var(--s3); padding: .4rem var(--s2); grid-template-columns: 1rem minmax(0, 1fr) 6rem 6.5rem 15rem; }
 .scenarios > .row > details > summary { grid-template-columns: 1rem 3rem minmax(0, 1fr) auto; }
-.problems > .row > details > summary { grid-template-columns: 1rem minmax(0, 1fr) auto; padding: var(--s3) var(--s2); }
-.lead { grid-column: 2 / -1; }
+.problems > .row > details > summary { grid-template-columns: 1rem minmax(0, 1fr) auto; }
 .plain::before { content: ""; }
 .row > details > summary { cursor: pointer; }
 .row > details > summary:hover { background: var(--surface); }
@@ -61,12 +62,8 @@ h4 { font-size: .9375rem; margin: var(--s4) 0 var(--s1); }
 dl { margin: var(--s2) 0; }
 dt { font-weight: 600; margin-top: var(--s3); }
 dd { margin: 0; max-width: 48rem; overflow-wrap: anywhere; }
-dd small { white-space: nowrap; }
-dd ul { margin: 0; padding-left: 1.2em; }
 .legend dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s1) var(--s3); }
 .legend dt { margin: 0; }
-.sections { color: var(--muted); }
-.judged li { overflow-wrap: anywhere; }
 
 .happened td { width: 30%; overflow-wrap: anywhere; }
 .happened td:first-child { width: 10%; white-space: nowrap; }
@@ -108,7 +105,8 @@ dd ul { margin: 0; padding-left: 1.2em; }
   .timeline li > :nth-child(3) { grid-column: 2; }
   .timeline li::before { left: calc(4.5rem + var(--s3) - 4px); }
   .timeline li:not(:last-child)::after { left: calc(4.5rem + var(--s3) - .5px); }
-  .legend dl { grid-template-columns: minmax(0, 1fr); }
+  .legend dl, .statuses, .problems dl { grid-template-columns: minmax(0, 1fr); }
+  .statuses span, .problems dd { margin-bottom: var(--s2); }
   :is(.happened, .statements), :is(.happened, .statements) :is(tbody, tr, td) { display: block; }
   :is(.happened, .statements) thead { display: none; }
   :is(.happened, .statements) tr { padding: var(--s2) 0; border-bottom: 1px solid var(--line); }

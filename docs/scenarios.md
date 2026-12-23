@@ -21,7 +21,6 @@ those of [requirements.md](requirements.md).
 | Met | The scenario ran and showed no breach. For entries observable “Partly”, it means only that |
 | Not met | A failure in an entry whose level, or effective level, is MUST or MUST NOT |
 | Departs from a recommendation | A failure in an entry whose level, or effective level, is SHOULD or SHOULD NOT |
-| Conforms under the permissive reading of A-1 | General MFA asserted with the second factor skipped on a remembered device |
 | Not applicable | See [Not applicable](#not-applicable) |
 | Manual | The 15 entries for a manual check. The suite attaches the operator’s answers that bear on them (R-4.1-b, R-4.1-d, R-4.2.5-b, R-4.2.5-c), but gives no verdict |
 | Recorded | For information: the behaviour is allowed, or the catalogue decides not to judge it |
@@ -33,7 +32,7 @@ signature. The report shows the reason and never counts it as met.
 If the first exchange of a scenario brings an assertion although the IdP asked for nothing, there was a session already:
 the precondition did not hold, and only the common checks apply.
 
-An entry with results from several scenarios takes the first of: not met, departs, permissive reading, met, recorded.
+An entry with results from several scenarios takes the first of: not met, departs, met, recorded.
 The report lists every scenario behind it.
 
 ## Declarations of the operator
@@ -360,7 +359,7 @@ not the one the scenario needs, the rule for the strength performed applies and 
 - **Browser**: as G, sign in with the password only; wait *W*; start the second exchange and complete only what the IdP asks for
 - **Request**: `none`, then `mfa` in the session
 - **Checks** on the second response:
-  - No second factor was asked for, and the General identifier alone: R-4.2.2.1-a and R-4.2.2.3-a conform under the permissive reading of A-1
+  - No second factor was asked for, and the General identifier alone: R-4.2.2.1-a and R-4.2.2.3-a met (A-1)
   - No second factor was asked for, and an error: R-4.2.2.1-d met. Not accepting the device also conforms (A-1)
   - No second factor was asked for, and any other response: R-4.2.2.1-d not met
   - Nothing was asked for, and the General identifier: `AuthnInstant` belongs to the first exchange, R-4.2.4-b and R-4.2.4-a met; to the second, departs; to neither, recorded (A-27)

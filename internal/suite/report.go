@@ -53,7 +53,7 @@ type ScenarioReport struct {
 }
 
 // precedence of the outcomes when several scenarios settle the same entry.
-var precedence = []Outcome{NotMet, Departs, Permissive, Met, Recorded}
+var precedence = []Outcome{NotMet, Departs, Met, Recorded}
 
 // NewReport judges the last attempt of each scenario.
 func NewReport(c Settings, idp string, attempts []*Attempt, now time.Time) *Report {

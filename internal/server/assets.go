@@ -14,6 +14,9 @@ import (
 //go:embed assets
 var assets embed.FS
 
+//go:embed assets/theme.js
+var themeJS string
+
 //go:embed assets/report.js
 var reportJS string
 
@@ -22,9 +25,10 @@ var liveJS string
 
 // The policies allow our scripts and no other. Only the live pages can connect, and only to the suite.
 var (
-	savedCSP      = allow(reportJS)
-	liveCSP       = allow(liveJS) + "; connect-src 'self'"
-	liveReportCSP = allow(reportJS, liveJS) + "; connect-src 'self'"
+	pageCSP       = allow(themeJS)
+	savedCSP      = allow(themeJS, reportJS)
+	liveCSP       = allow(themeJS, liveJS) + "; connect-src 'self'"
+	liveReportCSP = allow(themeJS, reportJS, liveJS) + "; connect-src 'self'"
 )
 
 func allow(scripts ...string) string {
@@ -55,8 +59,12 @@ var viewFuncs = template.FuncMap{
 	"timeline":     timeline,
 	"xml":          newXMLView,
 	"exact":        exact,
-	"terms":        func() []string { return []string{termGeneral, termPHR, termInstant, termSecond} },
-	"reportScript": func() template.JS { return template.JS(reportJS) }, //nolint:gosec // our own file, verbatim to match its hash
+	"terms":        func() []string { return terms },
+	"status":       func(o suite.Outcome) statusText { return statuses[o] },
+	"statuses":     func() []suite.Outcome { return severity },
+	"uncited":      uncited,
+	"themeScript":  func() template.JS { return template.JS(themeJS) },  //nolint:gosec // our own file, verbatim to match its hash
+	"reportScript": func() template.JS { return template.JS(reportJS) }, //nolint:gosec // the same
 	"liveScript":   func() template.JS { return template.JS(liveJS) },   //nolint:gosec // the same
 }
 
@@ -68,7 +76,6 @@ var icons = map[suite.Outcome]template.HTML{
 	suite.NotMet:        svg(`<path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>`),
 	suite.Departs:       svg(`<path d="M8 2L1.5 13.5h13zM8 6.5v3M8 11.6v.1"/>`),
 	suite.NotJudged:     svg(`<circle cx="8" cy="8" r="6" stroke-dasharray="2.2 2.5"/>`),
-	suite.Permissive:    svg(`<path d="M2 6.5c2-2.5 4-2.5 6 0s4 2.5 6 0M2 11.5c2-2.5 4-2.5 6 0s4 2.5 6 0"/>`),
 	suite.Met:           svg(`<path d="M2.5 8.5l3.5 3.5 7.5-8"/>`),
 	suite.Recorded:      svg(`<path d="M8 7.5v5M8 3.5v.1"/>`),
 	suite.NotApplicable: svg(`<path d="M3 8h10"/>`),

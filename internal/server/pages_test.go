@@ -243,8 +243,7 @@ func TestStaleAttemptIsVisible(t *testing.T) {
 	for name, p := range map[string]string{"page": c.page("/report"), "file": file} {
 		visible := regexp.MustCompile(`(?s)<details[^>]*>(<summary>.*?</summary>).*?</details>`).ReplaceAllString(p, "$1")
 		c.shows(name, visible, []string{
-			"2 attempts no longer count", `<a href="#S-08">S-08</a>, <a href="#S-10">S-10</a>`,
-			"Its attempt no longer counts: repeat it", "Its attempt no longer counts: it needs D-2",
+			`<b>Repeat</b> <a href="#S-10">`, `<a href="#S-08">`, "The settings changed, so the last attempt no longer counts", "not judged: the attempt no longer counts",
 		}, nil)
 	}
 	c.shows("home", c.page("/"), []string{"Repeat it: the attempt no longer counts", "Its attempt no longer counts: needs D-2", "Go to S-02"}, nil)
