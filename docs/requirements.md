@@ -846,13 +846,16 @@ Points where the text allows more than one reading, or two clauses clash. The or
 preference. **Entries** lists the entries whose reading depends on the point; those that cite it only in
 **Applies to** are not repeated. All have a **Decision** by the maintainer.
 
-**Criterion**: ambiguities are decided by what the profile says and, where it is silent or allows two readings, by
-what the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0* (V1.0, 10 June 2026) says.
-The profile prevails over the guide. No other source is used, except in A-1, A-5 and A-9, where neither settles
-the case and the maintainer decides.
+**Criterion**: each point is decided by the first of these that settles it.
 
-**Rule for silent or ambiguous text**: the literal text of the profile governs. Where it is silent or ambiguous, the suite
-reports no breach and no departure; it records the behaviour for information.
+1. The text of the profile.
+2. Where it is silent or allows two readings, the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication
+   Profile v2.0* (V1.0, 10 June 2026).
+3. Where neither settles it, an explicit decision of the maintainer: A-1, A-5 and A-9.
+4. Where none of the three exists, the suite does not judge the behaviour: it reports no breach and no departure, and
+   records it for information.
+
+No other source is used.
 
 ### A-1
 
@@ -906,7 +909,7 @@ reports no breach and no departure; it records the behaviour for information.
 
 **Entries**: R-4.2.5-a, R-4.2.4-a, R-4.2.4.2-a, R-4.2.4.4-a, R-4.3-f
 
-**Decision** (2026-12-23): Neither reading is chosen. After a forced authentication, both its time and the earlier time of the session are accepted, in that response and in later ones. Neither is reported as a departure, and the suite records which one the IdP sends. Source: the rule for silent or ambiguous text.
+**Decision** (2026-12-23): Neither reading is chosen. After a forced authentication, both its time and the earlier time of the session are accepted, in that response and in later ones. Neither is reported as a departure, and the suite records which one the IdP sends. Source: criterion 4.
 
 - **Reason**: §4.2.4 and §4.2.4.2 literally ask for the earliest time in the session, and the profile does not say that a forced authentication starts a new session (A-27).
 - **Still checked**: the time is not in the future.
@@ -1010,7 +1013,7 @@ reports no breach and no departure; it records the behaviour for information.
 
 **Entries**: R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.6-a
 
-**Decision** (2026-12-23): Reading 2. “Reasonably possible” means that sending the response is technically possible. If the SP requested General or Phishing-Resistant MFA, the IdP does not perform it and it can send a response, the error is a MUST, whatever the cause (§4.2.2). §4.2.6 is the general recommendation for the cases that §4.2.2.1 and §4.2.2.2 do not cover. If the IdP answers the SP without having performed the requested MFA, the answer must be the error; an assertion with another value is a breach. Source: Maintainer’s decision, revised after an independent review against the profile.
+**Decision** (2026-12-23): Reading 2. “Reasonably possible” means that sending the response is technically possible. If the SP requested General or Phishing-Resistant MFA, the IdP does not perform it and it can send a response, the error is a MUST, whatever the cause (§4.2.2). §4.2.6 is the general recommendation for the cases that §4.2.2.1 and §4.2.2.2 do not cover. If the IdP answers the SP without having performed the requested MFA, the answer must be the error; an assertion with another value is a breach. Source: Maintainer’s decision, revised after an independent review; the profile does not define “reasonably possible”.
 
 - **Reason**: the text does not distinguish between causes. A MUST limited to what the IdP cannot do by itself, without the user, is not in it.
 - **While the user is still trying** (retrying a code, enrolling or recovering a factor), the IdP has not yet failed to satisfy the request and there is nothing to judge. The profile does not define when the user stops trying: the operator declares it, and a user left with no way forward or back counts as a breach only from then on.
@@ -1230,7 +1233,7 @@ The response examples in Appendix A.1 have line breaks around the identifier, an
 
 **Entries**: R-4.2.1-b, R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.6-a
 
-**Decision** (2026-12-23): The suite never sends such a request, so it is not judged. Source: the rule for silent or ambiguous text.
+**Decision** (2026-12-23): The suite never sends such a request, so it is not judged. Source: criterion 4.
 
 ### A-24
 
@@ -1245,7 +1248,7 @@ The response examples in Appendix A.1 have line breaks around the identifier, an
 
 **Entries**: R-4.2.6-c, R-4.3-h
 
-**Decision** (2026-12-23): The suite sends no `IsPassive` requests, so it is not judged. Source: the rule for silent or ambiguous text.
+**Decision** (2026-12-23): The suite sends no `IsPassive` requests, so it is not judged. Source: criterion 4.
 
 ### A-25
 
@@ -1260,7 +1263,7 @@ The paragraphs of §4.2.4 without a number and §4.2.5 speak of “an IdP” in 
 
 **Entries**: R-4.2.4-a, R-4.2.4-b, R-4.2.5-a, R-4.2.5-b, R-4.2.5-c
 
-**Decision** (2026-12-23): The suite checks R-4.2.4-a, R-4.2.4-b and R-4.2.5-a to R-4.2.5-c only in exchanges where an identifier of the profile is requested or asserted. In the rest, the behaviour is not judged. Source: the rule for silent or ambiguous text.
+**Decision** (2026-12-23): The suite checks R-4.2.4-a, R-4.2.4-b and R-4.2.5-a to R-4.2.5-c only in exchanges where an identifier of the profile is requested or asserted. In the rest, the behaviour is not judged. Source: criterion 4.
 
 ### A-26
 
@@ -1275,7 +1278,7 @@ The paragraphs of §4.2.4 without a number and §4.2.5 speak of “an IdP” in 
 
 **Entries**: R-4.2.5-a
 
-**Decision** (2026-12-23): How soon the IdP authenticates the user is not judged; it is recorded for information. Source: the rule for silent or ambiguous text.
+**Decision** (2026-12-23): How soon the IdP authenticates the user is not judged; it is recorded for information. Source: criterion 4.
 
 ### A-27
 
@@ -1290,7 +1293,7 @@ The paragraphs of §4.2.4 without a number and §4.2.5 speak of “an IdP” in 
 
 **Entries**: R-3.1-a, R-4.2.4-a, R-4.2.4.2-a
 
-**Decision** (2026-12-23): The suite treats them as the same thing. Behaviour that depends on telling them apart is not judged; it is recorded for information. Source: the rule for silent or ambiguous text.
+**Decision** (2026-12-23): The suite treats them as the same thing. Behaviour that depends on telling them apart is not judged; it is recorded for information. Source: criterion 4.
 
 ### A-28
 
@@ -1305,7 +1308,7 @@ The paragraphs of §4.2.4 without a number and §4.2.5 speak of “an IdP” in 
 
 **Entries**: R-4.2.2.3-a, R-4.2.4.1-a, R-4.3-c
 
-**Decision** (2026-12-23): The suite does not trigger unsolicited responses, so they are not judged. Source: the rule for silent or ambiguous text.
+**Decision** (2026-12-23): The suite does not trigger unsolicited responses, so they are not judged. Source: criterion 4.
 
 ## Keyword check
 
