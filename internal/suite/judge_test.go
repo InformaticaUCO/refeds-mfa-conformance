@@ -392,3 +392,153 @@ func TestUnsignedMessagesAreFlagged(t *testing.T) {
 		}
 	}
 }
+
+func TestReasons(t *testing.T) {
+	first := turn{gen, gen, assertion(at(0, 5*time.Second), GeneralID), 0, 0}
+	reason := func(r Result) string { return strings.Join(r.Pending, "; ") }
+	slow := first
+	slow.gap = -time.Hour
+	carrying := errorWith(GeneralID)
+	carrying.Notes = []string{"a note"}
+	for name, tt := range map[string]struct{ got, want string }{
+		"nothing run":        {reason(Find("S-14").Judge(minute, nil)), "not run"},
+		"one exchange run":   {reason(play(t, "S-14", first)), "not run"},
+		"declined":           {reason(play(t, "S-17", first, turn{gen, nil, failure(other), 0, 0})), "exchange 2: the tester was asked again for a factor of the session and did not complete it"},
+		"partly forced":      {reason(play(t, "S-17", first, turn{pwAgain, pwAgain, failure(other), 0, 0})), "exchange 2: not all the factors were asked for again, so the error may be right (A-5)"},
+		"first not followed": {reason(play(t, "S-14", turn{pw, pw, failure(StatusNoAuthnContext), 0, 0}, turn{nothing, nil, failure(StatusNoAuthnContext), 0, 0})), "exchange 1: what the tester completed is not what the scenario needs"},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s: %q, want %q", name, tt.got, tt.want)
+		}
+	}
+	if got := reason(play(t, "S-03", slow)); !strings.HasPrefix(got, "exchange 1: the clock of the IdP differs by -1h0m0s") {
+		t.Errorf("clock: %q", got)
+	}
+	if got := reason(Find("S-14").Judge(minute, []*Exchange{{}, {}})); got != "exchange 1: not started; exchange 2: not started" {
+		t.Errorf("both exchanges must be explained: %q", got)
+	}
+	if n := play(t, "S-03", turn{gen, gen, carrying, 0, 0}).Notes; !slices.Equal(n, []string{"Exchange 1: a note", "Exchange 1: the error came with an assertion."}) {
+		t.Errorf("notes %q", n)
+	}
+	for _, o := range []*Observation{failure(other), assertion(at(0, 0), GeneralID)} {
+		if n := play(t, "S-03", turn{gen, gen, o, 0, 0}).Notes; len(n) > 0 {
+			t.Errorf("notes %q", n)
+		}
+	}
+	for _, v := range play(t, "S-03", turn{gen, gen, assertion(at(0, 0), GeneralID, passOnly), 0, 0}).Verdicts {
+		if v.Rule == "X-1" && v.Reason != `breach of A-15: other values asserted: ["`+passOnly+`"]` {
+			t.Errorf("%q", v.Reason)
+		}
+	}
+}
+
+// Without an identifier there is nothing in C-1 or C-2 to be met.
+func TestNoIdentifierMeetsNothing(t *testing.T) {
+	r := play(t, "S-03", turn{gen, gen, assertion(at(0, 0), passOnly), 0, 0})
+	for _, rule := range []string{"C-1", "C-2"} {
+		if v := byRule(r, rule); len(v) > 0 {
+			t.Errorf("%+v", v)
+		}
+	}
+}
+
+// Of several statements, the last valid time counts, and any invalid one is a breach.
+func TestSeveralStatements(t *testing.T) {
+	two := func(a, b time.Duration) *Observation {
+		o := assertion(at(0, a), GeneralID, GeneralID)
+		*o.Statements[1].Instant = at(0, b)
+		x, y := at(0, a), at(0, b)
+		o.Statements[0].Instant, o.Statements[1].Instant = &x, &y
+		return o
+	}
+	for _, o := range []*Observation{two(0, 2*time.Hour), two(2*time.Hour, 0)} {
+		if r := play(t, "S-05", turn{res, res, o, 0, 0}); outcome(r, "R-4.2.4-a") != Departs {
+			t.Errorf("%+v", r.Verdicts)
+		}
+	}
+	for i := range 2 {
+		o := two(0, 0)
+		o.Statements[i].Instant, o.Statements[i].AuthnInstant = nil, "yesterday"
+		r := play(t, "S-03", turn{gen, gen, o, 0, 0})
+		if v := byRule(r, "C-2"); len(v) != 2 || v[0].Outcome != NotMet || !strings.Contains(v[0].Reason, `"yesterday"`) {
+			t.Errorf("%+v", v)
+		}
+		if outcome(r, "R-4.2.4-a") != Met {
+			t.Errorf("the valid time must be used: %+v", r.Verdicts)
+		}
+	}
+}
+
+func TestTimesThatCannotBeCompared(t *testing.T) {
+	good, bad := assertion(at(0, 5*time.Second), GeneralID), assertion(at(0, 5*time.Second), GeneralID)
+	bad.Statements[0].Instant = nil
+	for _, o := range [][2]*Observation{{good, bad}, {bad, good}} {
+		r := play(t, "S-14", turn{gen, gen, o[0], 0, 0}, turn{nothing, nil, o[1], 0, 0})
+		if outcome(r, "R-4.2.4.4-a") != NotJudged || !strings.Contains(strings.Join(r.Pending, " "), "cannot be compared") {
+			t.Errorf("%+v %q", r.Verdicts, r.Pending)
+		}
+		if r := play(t, "S-17", turn{gen, gen, o[0], 0, 0}, turn{gen, gen, o[1], 0, 0}); strings.Contains(strings.Join(r.Notes, " "), "A-3") {
+			t.Errorf("%q", r.Notes)
+		}
+	}
+}
+
+func TestNoIssueInstantIsNoClockGap(t *testing.T) {
+	x := &exchange{Exchange: &Exchange{Received: start, Response: &Observation{}}}
+	if g := x.clockGap(); g != 0 {
+		t.Error(g)
+	}
+	x.Response.IssueInstant = start.Add(time.Minute)
+	if g := x.clockGap(); g != time.Minute {
+		t.Error(g)
+	}
+}
+
+func TestErrorURL(t *testing.T) {
+	for url, want := range map[string]string{"": "errorURL absent", "https://idp.example.org/error": "errorURL present: https://idp.example.org/error"} {
+		if v := Find("S-01").Judge(Settings{ErrorURL: url}, nil).Verdicts; len(v) != 1 || v[0].Outcome != Recorded || v[0].Reason != want {
+			t.Errorf("%q: %+v", url, v)
+		}
+	}
+}
+
+func TestReportExplainsWhatIsNotJudged(t *testing.T) {
+	a := &Attempt{Scenario: "S-03", Exchanges: []*Exchange{{Request: General, Sent: at(0, 0), Received: at(0, time.Second), Response: assertion(at(0, 0), GeneralID), Answers: &Answers{Asked: gen, Completed: gen}}}}
+	r := reportOf(minute.Declarations, a)
+	reasons := func(entry string) (out []string) {
+		for _, v := range entryIn(r, entry).Verdicts {
+			if v.Outcome == NotJudged {
+				out = append(out, v.Scenario)
+			}
+		}
+		return out
+	}
+	if got := reasons("R-4.1-a"); !slices.Equal(got, []string{"S-05"}) {
+		t.Errorf("R-4.1-a not judged in %v", got)
+	}
+}
+
+func TestManualAnswers(t *testing.T) {
+	x := func(ref string, force bool) *Exchange {
+		return &Exchange{Request: General, ForceAuthn: force, Sent: at(0, 0), Received: at(0, time.Second), Response: assertion(at(0, 0), ref), Answers: &Answers{Asked: gen, Completed: gen}}
+	}
+	all := []string{"R-4.1-b", "R-4.1-d", "R-4.2.5-b", "R-4.2.5-c"}
+	for _, tt := range []struct {
+		xs   []*Exchange
+		want []int // answers of each entry
+	}{
+		{[]*Exchange{x(GeneralID, false), x(passOnly, false)}, []int{1, 0, 0, 0}},
+		{[]*Exchange{x(PHRID, false), x(passOnly, false)}, []int{0, 1, 0, 0}},
+		{[]*Exchange{x(passOnly, false), x(passOnly, true)}, []int{0, 0, 1, 1}},
+	} {
+		r := reportOf(minute.Declarations, &Attempt{Scenario: "S-17", Exchanges: tt.xs})
+		for i, e := range all {
+			if got := entryIn(r, e).Answers; len(got) != tt.want[i] {
+				t.Errorf("%s: %q, want %d", e, got, tt.want[i])
+			}
+		}
+		if got := entryIn(r, "R-3.1-a").Answers; len(got) > 0 {
+			t.Errorf("R-3.1-a: %q", got)
+		}
+	}
+}
