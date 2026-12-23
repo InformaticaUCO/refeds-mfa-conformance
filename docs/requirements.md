@@ -65,6 +65,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
+- **Ambiguities**: [A-27](#a-27)
 
 ### §3.2 Factor Independence
 
@@ -371,7 +372,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Observable**: Partly. An identifier in the `<saml:AuthnContextClassRef>` of the assertion is visible. The bypass happens inside the IdP, and the SP cannot know of it.
 - **Precondition**: A factor was bypassed or omitted, and someone other than the SP knows it. For General MFA, a challenge skipped on a remembered device does not count; for Phishing-Resistant MFA, one that replaced the phishing-resistant factor does (A-1). For General MFA, a factor verified earlier in the same session is not omitted (A-5). The clause does not depend on what the SP requested.
 - **Scope**: In
-- **Ambiguities**: [A-1](#a-1), [A-5](#a-5)
+- **Ambiguities**: [A-1](#a-1), [A-5](#a-5), [A-28](#a-28)
 
 ### §4.2.3 Step-Up and Session Reuse Requirements
 
@@ -436,10 +437,10 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.2.4
 - **Level**: SHOULD
 - **Binds**: IdP
-- **Observable**: Partly. `AuthnInstant` is visible. The time of each step is not: the SP knows only when it sent the request and got the response, by its own clock.
-- **Precondition**: The user completed at least one interactive step. The start of the IdP session and the time of each step are known. If the response carries an identifier, the steps are those of the MFA that supports it, and the first one contributed to it; if it carries another value, those of the last authentication (A-3). If the IdP authenticated the user again without being forced, A-3 says when both times are accepted.
+- **Observable**: Partly. `AuthnInstant` is visible. The time of each step is not: the SP knows only when it sent the request and got the response, by its own clock. A time in the future shows a departure, allowing for the difference between clocks.
+- **Precondition**: The user completed at least one interactive step. The start of the IdP session and the time of each step are known. The response carries an identifier, and the first step contributed to its strength; the time of other values is not judged. After a forced authentication, or if the IdP asked for all the factors again, A-3 says which times are accepted.
 - **Scope**: In
-- **Ambiguities**: [A-2](#a-2), [A-3](#a-3), [A-5](#a-5)
+- **Ambiguities**: [A-2](#a-2), [A-3](#a-3), [A-5](#a-5), [A-25](#a-25), [A-27](#a-27)
 
 #### R-4.2.4-b
 
@@ -449,9 +450,9 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Level**: SHOULD (no keyword of its own; takes the level of R-4.2.4-a by the decision on [A-18](#a-18))
 - **Binds**: IdP
 - **Observable**: Partly. `AuthnInstant` is visible; that a cookie replaced a challenge is seen only by the user.
-- **Precondition**: The IdP offers such a feature, and it replaced a challenge in this authentication.
+- **Precondition**: An identifier of the profile is requested or asserted (A-25). The IdP offers such a feature, and it replaced a challenge in this authentication.
 - **Scope**: In
-- **Ambiguities**: [A-1](#a-1), [A-18](#a-18)
+- **Ambiguities**: [A-1](#a-1), [A-18](#a-18), [A-25](#a-25)
 
 #### R-4.2.4-c
 
@@ -475,7 +476,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Precondition**: The IdP asserted either identifier.
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-16](#a-16), [A-20](#a-20)
+- **Ambiguities**: [A-16](#a-16), [A-20](#a-20), [A-28](#a-28)
 
 #### R-4.2.4.2-a
 
@@ -485,10 +486,10 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: Partly. Same limits as R-4.2.4-a.
-- **Precondition**: The IdP asserted either identifier. The start of the session and the time of each factor are known. The first factor contributed to the asserted strength. An authentication without MFA, even a forced one, does not count (A-3). If the IdP asked for all the factors again without being forced, both times are accepted (A-3).
+- **Precondition**: The IdP asserted either identifier. The start of the session and the time of each factor are known. The first factor contributed to the asserted strength. After a forced authentication, or if the IdP asked for all the factors again, A-3 says which times are accepted.
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-2](#a-2), [A-3](#a-3), [A-5](#a-5), [A-16](#a-16)
+- **Ambiguities**: [A-2](#a-2), [A-3](#a-3), [A-5](#a-5), [A-16](#a-16), [A-27](#a-27)
 
 #### R-4.2.4.3-a
 
@@ -510,7 +511,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Level**: SHOULD NOT
 - **Binds**: IdP
 - **Observable**: Partly. `AuthnInstant` is compared between two assertions of the same IdP session. A later one shows a departure only if the operator vouches that there was no interaction.
-- **Precondition**: The SP already holds an assertion with either identifier. A second request was answered from the same session, with no interaction by the user. Both assertions carry the same identifier, and that strength was not completed again in between. An authentication without MFA in between makes no difference (A-3).
+- **Precondition**: The SP already holds an assertion with either identifier. A second request was answered from the same session, with no interaction by the user. Both assertions carry the same identifier, and there was no forced authentication in between, nor was that strength completed again (A-3).
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-1](#a-1), [A-3](#a-3)
@@ -524,10 +525,10 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.2.5
 - **Level**: SHOULD
 - **Binds**: IdP
-- **Observable**: Partly. If the request names a strength, or the response asserts a value that is not of the profile, an `AuthnInstant` earlier than the request shows a departure. In the case of A-5 it shows nothing. A later one points to a new authentication, but the SP cannot tell it from a time moved without authenticating (R-4.2.4.4-a). The clocks of the IdP and the SP may differ.
-- **Precondition**: An IdP session exists. The SP sent a request with `ForceAuthn`.
+- **Observable**: Partly. A time not earlier than the request suggests a new authentication, but the SP cannot tell it from a time moved without authenticating (R-4.2.4.4-a). An earlier time is accepted too and shows nothing (A-3). The suite records which one it gets; whether the user was authenticated is for the operator to say.
+- **Precondition**: An identifier of the profile is requested or asserted (A-25). An IdP session exists. The SP sent a request with `ForceAuthn`.
 - **Scope**: In
-- **Ambiguities**: [A-3](#a-3), [A-4](#a-4), [A-5](#a-5)
+- **Ambiguities**: [A-3](#a-3), [A-4](#a-4), [A-5](#a-5), [A-25](#a-25), [A-26](#a-26)
 
 #### R-4.2.5-b
 
@@ -537,9 +538,9 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: No. The assertion does not list the factors used; only the user sees the prompts.
-- **Precondition**: None: not observable.
+- **Precondition**: None: not observable. The manual check covers only exchanges where an identifier of the profile is requested or asserted (A-25).
 - **Scope**: Manual check
-- **Ambiguities**: [A-1](#a-1), [A-5](#a-5)
+- **Ambiguities**: [A-1](#a-1), [A-5](#a-5), [A-25](#a-25)
 
 #### R-4.2.5-c
 
@@ -549,9 +550,9 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: No. Only the user sees the interaction.
-- **Precondition**: None: not observable.
+- **Precondition**: None: not observable. The manual check covers only exchanges where an identifier of the profile is requested or asserted (A-25).
 - **Scope**: Manual check
-- **Ambiguities**: [A-1](#a-1), [A-5](#a-5)
+- **Ambiguities**: [A-1](#a-1), [A-5](#a-5), [A-25](#a-25)
 
 ### §4.2.6 Error Handling
 
@@ -589,7 +590,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Observable**: Yes. In `<samlp:Status>`; for SAML, R-4.3-h fixes the code.
 - **Precondition**: The IdP returned an error because it could not satisfy the requested strength.
 - **Scope**: In
-- **Ambiguities**: [A-10](#a-10)
+- **Ambiguities**: [A-10](#a-10), [A-24](#a-24)
 
 ### §4.3 SAML 2.0 Protocol Binding
 
@@ -628,7 +629,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Precondition**: The IdP signals that General or Phishing-Resistant MFA was achieved.
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-12](#a-12)
+- **Ambiguities**: [A-12](#a-12), [A-28](#a-28)
 
 #### R-4.3-d
 
@@ -691,7 +692,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Observable**: Yes, for a failure to **satisfy**. In the `<StatusCode>` nested in the top-level `<StatusCode>`, which must not be `Success`.
 - **Precondition**: The SP requested either identifier. The IdP understood it, could not satisfy it and returned an error for that reason.
 - **Scope**: In
-- **Ambiguities**: [A-10](#a-10), [A-11](#a-11)
+- **Ambiguities**: [A-10](#a-10), [A-11](#a-11), [A-24](#a-24)
 
 #### R-4.3-i
 
@@ -843,12 +844,15 @@ Sentences of sections 3 and 4 that create no obligation, and one passage of §1.
 
 Points where the text allows more than one reading, or two clauses clash. The order of the readings is not a
 preference. **Entries** lists the entries whose reading depends on the point; those that cite it only in
-**Applies to** are not repeated. All have a **Decision** by the maintainer, except A-23, which is open.
+**Applies to** are not repeated. All have a **Decision** by the maintainer.
 
 **Criterion**: ambiguities are decided by what the profile says and, where it is silent or allows two readings, by
 what the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0* (V1.0, 10 June 2026) says.
-The profile prevails over the guide. No other source is used, except in A-1, A-3, A-5 and A-9, where neither settles
+The profile prevails over the guide. No other source is used, except in A-1, A-5 and A-9, where neither settles
 the case and the maintainer decides.
+
+**Rule for silent or ambiguous text**: the literal text of the profile governs. Where it is silent or ambiguous, the suite
+reports no breach and no departure; it records the behaviour for information.
 
 ### A-1
 
@@ -865,10 +869,11 @@ the case and the maintainer decides.
 
 **Decision** (2026-12-23): Reading 2, for General MFA. An IdP that skips the second-factor challenge on a remembered device may assert the identifier. Asking for the factor again also conforms. The suite accepts both and records which one happened. It does not extend to Phishing-Resistant MFA: asserting that identifier when a remembered device replaced the phishing-resistant factor is a breach. Source: Maintainer’s decision, based on the purpose of the profile; the guide does not cover the case.
 
+- **Report**: it is a distinct outcome, “conforms under the permissive reading of A-1”, not a plain pass.
 - **Reason**: General MFA is meant to make a stolen or guessed password insufficient (§1.4). That holds on a remembered device, because someone who has only the password does not have the device. The example in §4.2.2.3, “fail open”, is a factor that is missing, not one that is remembered. §4.2.4.4 mentions “Remember me” among the rules that apply when asserting, and the profile sets no limit on the age of the factors (§4.2.4).
 - **Phishing-Resistant MFA**: §3.5 requires that the factor does not rely on anything a remote attacker could capture or replay, and a browser cookie, as defined in §2, is valid without additional cryptographic proof.
 - **Time**: it should not move because of the remembered device (§4.2.4, §4.2.4.4). This is a recommendation, not a condition to assert the identifier, in line with A-16.
-- **Against this reading**: the decision is debatable. §3.1 asks for two factors in the authentication of “the user’s current session”, and in a new session on a remembered device the user gives only one. §4.2.4 calls “Remember me” a “challenge bypass mechanism”, and §4.2.2.3 forbids asserting after “a bypass”. They do not rule it out: the profile neither limits the age of the factors nor defines when a session ends, and §4.2.4.4 treats “Remember me” as passive reuse, among the rules that apply when asserting.
+- **Against this reading**: the decision is debatable. §3.1 asks for two factors in the authentication of “the user’s current session”, and in a new session on a remembered device the user gives only one. §4.2.4 calls “Remember me” a “challenge bypass mechanism”, and §4.2.2.3 forbids asserting after “a bypass”. They do not rule it out: the profile neither limits the age of the factors nor defines when a session ends (A-27), and §4.2.4.4 treats “Remember me” as passive reuse, among the rules that apply when asserting.
 - **Limit**: with forced authentication the cookie does not replace the factor; §4.2.5 asks for user interaction in each one.
 - **Unchanged**: R-4.2.2.3-a still covers the omission of a factor without a remembered device.
 - **Reading 1** is stricter and always conforms: an IdP may refuse to assert the identifier on a remembered device.
@@ -886,7 +891,7 @@ the case and the maintainer decides.
 
 **Entries**: R-4.2.4-a, R-4.2.4.2-a, R-4.2.3.1-a
 
-**Decision** (2026-12-23): The time is that of the first user interaction that contributed to the asserted strength. A password at T0 and a second factor at T1 give T0 if the password is part of the asserted MFA. If the earlier step did not contribute, both values are accepted and the suite does not judge it. This is the time of the MFA; A-3 says which responses carry it. Source: the profile, §4.2.4.2; *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §2.3 and §5.
+**Decision** (2026-12-23): The time is that of the first user interaction that contributed to the asserted strength. A password at T0 and a second factor at T1 give T0 if the password is part of the asserted MFA. If the earlier step did not contribute, both values are accepted and the suite does not judge it. After a forced authentication, see A-3. Source: the profile, §4.2.4.2; *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §2.3 and §5.
 
 ### A-3
 
@@ -901,15 +906,12 @@ the case and the maintainer decides.
 
 **Entries**: R-4.2.5-a, R-4.2.4-a, R-4.2.4.2-a, R-4.2.4.4-a, R-4.3-f
 
-**Decision** (2026-12-23): Reading 1, under one rule: the time is that of the kind of authentication asserted. A session has two times, that of the MFA and that of the last authentication of any kind. A response with an identifier of the profile carries the time of the MFA; a response with another value carries that of the last authentication. Source: Maintainer’s decision.
+**Decision** (2026-12-23): Neither reading is chosen. After a forced authentication, both its time and the earlier time of the session are accepted, in that response and in later ones. Neither is reported as a departure, and the suite records which one the IdP sends. Source: the rule for silent or ambiguous text.
 
-- **What moves each time**: completing MFA updates both. An authentication without MFA, such as one with the password only, updates only the second: it never moves the time of the MFA.
-- **Time of the MFA**: that of the first interactive step, within the session, of the set of factors that supports it (A-2).
-- **After a forced authentication at T1**: if it completed the asserted strength, the time is T1, in that response and in later ones. If it did not, a response with an identifier supported by a factor from T0 carries T0 (A-5), and one with another value carries T1.
-- **Check**: the time is not earlier than the sending of the forced request. It applies if that request names a strength, or if the response asserts a value that is not of the profile. It does not apply to the case in A-5.
-- **Without forced authentication**: the IdP may authenticate the user again at T1 on its own. The suite accepts both T0, the earliest time in the session (§4.2.4, §4.2.4.2), and T1 in two cases: a response with an identifier, if all the factors of that MFA were asked for again, and a response with another value.
-- **Reason**: an SP that forces authentication wants to know that it has just happened, and the time is the only sign of it in the response. Asserting MFA with T1 when it dates from T0 would pass off as recent an MFA that is not. §4.2.4.4 only rules out moving the time because of passive reuse. The guide (§3.1, “Honour authentication age”) takes for granted that the SP judges freshness by that time and asks for a new authentication if it is old.
-- **Level**: SHOULD, like the other rules on time. A different time is reported as departing from a recommendation, not as a breach, as in A-4.
+- **Reason**: §4.2.4 and §4.2.4.2 literally ask for the earliest time in the session, and the profile does not say that a forced authentication starts a new session (A-27).
+- **Still checked**: the time is not in the future.
+- **Without forced authentication**: if the IdP asks on its own for all the factors of the asserted MFA again, the suite also accepts both times, the earliest and the new one.
+- **Other values**: the time of a response with a value that is not of the profile is not judged.
 
 ### A-4
 
@@ -934,8 +936,9 @@ the case and the maintainer decides.
 
 1. The strength the SP requested in the same request.
 2. The policy of the IdP for that user or SP.
+3. The strength the IdP asserts in the response.
 
-**Consequence**: They differ when the forced request names no strength: under the first reading nothing in the profile requires more than one factor.
+**Consequence**: They differ when the forced request names no strength: under the first reading nothing in the profile requires more than one factor; under the third, asserting MFA requires all its factors again. It is a SHOULD in every reading.
 
 **Entries**: R-4.2.2.3-a, R-4.2.4-a, R-4.2.4.2-a, R-4.2.5-a, R-4.2.5-b, R-4.2.5-c
 
@@ -944,7 +947,7 @@ the case and the maintainer decides.
 - **Reason**: an SP that does not ask for MFA should not cause behaviour that the user does not expect.
 - **Reason for the last case**: the SP asked for a new authentication, not for MFA, and gets it. The identifier is true for the session (§3.1), and the profile sets no limit on the age of the factors (§4.2.4). This is in line with A-12 and A-1.
 - **Limits**: a forced request that names a strength needs all the factors of that strength. The last case does not extend to the Phishing-Resistant identifier by means of a remembered device (A-1).
-- **Time in the last case**: T0, the time of the MFA, by the rule in A-3. T1 would pass off as recent an MFA that is not. An IdP that wants to show T1 answers with another value, which also conforms (A-12).
+- **Time in the last case**: both the earlier time and that of the forced authentication are accepted, and the suite records which one the IdP sends (A-3).
 
 ### A-6
 
@@ -1028,7 +1031,7 @@ the case and the maintainer decides.
 
 **Entries**: R-4.2.6-c, R-4.3-h, R-4.3-i
 
-**Decision** (2026-12-23): Reading 1. In SAML, an error because the IdP cannot satisfy or understand a request for an identifier of the profile must carry `NoAuthnContext` at the second level. An error with another cause (for example, a passive request that would need interaction) is not judged by this rule. Source: the profile, §4.3; *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §4.
+**Decision** (2026-12-23): Reading 1. In SAML, an error because the IdP cannot satisfy or understand a request for an identifier of the profile must carry `NoAuthnContext` at the second level. Passive requests are in A-24. Source: the profile, §4.3; *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §4.
 
 ### A-11
 
@@ -1226,6 +1229,83 @@ The response examples in Appendix A.1 have line breaks around the identifier, an
 **Consequence**: Decides the result when the IdP performs a single factor and answers with the other value that the SP requested.
 
 **Entries**: R-4.2.1-b, R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.6-a
+
+**Decision** (2026-12-23): The suite never sends such a request, so it is not judged. Source: the rule for silent or ambiguous text.
+
+### A-24
+
+**Error for a passive request that would need interaction**
+
+§4.3 requires `NoAuthnContext` when the IdP signals “a failure to understand or satisfy a request for context classes defined in this Profile”. The profile does not mention passive requests.
+
+1. The IdP failed to satisfy the request for the strength: the error must carry `NoAuthnContext`.
+2. The cause is the lack of interaction, not the strength: §4.3 does not apply.
+
+**Consequence**: Decides whether an error with another second-level code conforms.
+
+**Entries**: R-4.2.6-c, R-4.3-h
+
+**Decision** (2026-12-23): The suite sends no `IsPassive` requests, so it is not judged. Source: the rule for silent or ambiguous text.
+
+### A-25
+
+**Do §4.2.4 and §4.2.5 govern exchanges without an identifier of the profile?**
+
+The paragraphs of §4.2.4 without a number and §4.2.5 speak of “an IdP” in general. Only the numbered rules of §4.2.4 are limited to “when asserting General MFA or Phishing-Resistant MFA”.
+
+1. They govern every exchange of a conformant IdP.
+2. They govern only exchanges in which an identifier is requested or asserted, because the profile is about signalling MFA.
+
+**Consequence**: Decides whether the time and the forced authentication are judged when no identifier is involved.
+
+**Entries**: R-4.2.4-a, R-4.2.4-b, R-4.2.5-a, R-4.2.5-b, R-4.2.5-c
+
+**Decision** (2026-12-23): The suite checks R-4.2.4-a, R-4.2.4-b and R-4.2.5-a to R-4.2.5-c only in exchanges where an identifier of the profile is requested or asserted. In the rest, the behaviour is not judged. Source: the rule for silent or ambiguous text.
+
+### A-26
+
+**“Immediately” in forced authentication**
+
+§4.2.5 says the IdP SHOULD “immediately authenticate the user”. It does not define “immediately”.
+
+1. Before anything else: no other page or step comes first.
+2. In the same exchange, without relying on the existing session: other steps may come first.
+
+**Consequence**: Decides whether an IdP that shows other pages first departs from the recommendation.
+
+**Entries**: R-4.2.5-a
+
+**Decision** (2026-12-23): How soon the IdP authenticates the user is not judged; it is recorded for information. Source: the rule for silent or ambiguous text.
+
+### A-27
+
+**“Current session” and “SSO session”**
+
+§3.1 and §4.2.4.2 speak of the “current session”, and §4.2.4 of “an SSO session”. Neither is defined, nor when a session starts or ends.
+
+1. They are the same thing: the session of the user at the IdP.
+2. The current session is narrower: for example, it starts again with each new authentication.
+
+**Consequence**: It changes which factors count for MFA and which time is the earliest. A-1 and A-3 depend on it.
+
+**Entries**: R-3.1-a, R-4.2.4-a, R-4.2.4.2-a
+
+**Decision** (2026-12-23): The suite treats them as the same thing. Behaviour that depends on telling them apart is not judged; it is recorded for information. Source: the rule for silent or ambiguous text.
+
+### A-28
+
+**Unsolicited responses**
+
+§4.2.2.1 and §4.2.2.2 depend on what the SP requested. §4.2.2.3 and §4.2.4.1 apply whenever the IdP asserts an identifier. The profile does not mention responses that the IdP sends without a request.
+
+1. The rules on assertions apply to them, and those on requests do not.
+2. They are outside the profile, which is about requests and their responses.
+
+**Consequence**: Decides whether an identifier in an unsolicited response can be judged.
+
+**Entries**: R-4.2.2.3-a, R-4.2.4.1-a, R-4.3-c
+
+**Decision** (2026-12-23): The suite does not trigger unsolicited responses, so they are not judged. Source: the rule for silent or ambiguous text.
 
 ## Keyword check
 
