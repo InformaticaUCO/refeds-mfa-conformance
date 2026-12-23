@@ -40,6 +40,7 @@
 <h3>The login was lost</h3>
 <form method="post" action="/exchanges/{{.X.ID}}/restart"><input type="hidden" name="scenario" value="{{.Scenario}}">
 <p>For example, the window was closed. The request under way stops being valid.</p>
+<p>If the user had already completed something, it is better to start the scenario again{{if $.Fresh}} with a fresh browser{{else}}, with what is under “Before”{{end}}: the IdP may not ask for it again, and then this exchange is not judged.</p>
 <button>Restart this exchange</button></form>
 <h3>The user cannot go on</h3>
 {{template "questions" .}}</details>

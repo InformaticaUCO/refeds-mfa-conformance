@@ -59,7 +59,9 @@ go build ./cmd/refeds-mfa-conformance
    The pages change by themselves when something happens, and say so if they lose the connection. They
    never change a form that you are filling in. Without JavaScript, reload them.
    If a response is refused, the exchange goes on waiting for a valid one. Each exchange sends
-   its request only once: if the login is lost, restart the exchange in the page of the scenario.
+   its request only once: if the login is lost, restart the exchange in the page of the scenario. If the
+   user had completed something in it, start the scenario again with a fresh browser instead: the IdP may
+   not ask for it again, and then a restarted exchange is not judged.
 4. Stop the suite with Ctrl+C. It writes `report.html` and `report.json` of the open report in
    `report_dir`. If none is open, it writes nothing. The home page also has both files to download,
    without stopping.
@@ -199,7 +201,7 @@ starts clean unless it continues a saved report.
 | `POST /api/scenarios/{id}/attempts` | Start a scenario. Returns its exchanges |
 | `GET /api/exchanges/{id}` | State: `not started`, `waiting`, `received`, `refused` (still waiting for a valid response) or `abandoned` |
 | `POST /api/exchanges/{id}/answers` | Answer the questions |
-| `POST /api/exchanges/{id}/restart` | Forget the request of an exchange that is still waiting |
+| `POST /api/exchanges/{id}/restart` | Forget the request of an exchange that is still waiting, and mark it as `restarted`. If the user had completed something, start the scenario again with a new profile instead: unless the IdP asks for everything again, a restarted exchange is not judged |
 | `GET /api/report` | The report so far, with `has_not_met` and `summary` |
 | `POST /api/report` | Write the report files now. Returns their paths, `has_not_met` and `summary`. 409 if no report is open |
 | `POST /api/reset` | Delete all the attempts of the open report, also from its saved file. It does not write the report first |

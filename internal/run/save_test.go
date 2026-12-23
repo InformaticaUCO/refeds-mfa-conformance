@@ -92,3 +92,28 @@ func TestTimesHaveNoMonotonicClock(t *testing.T) {
 		t.Error("a saved run would measure other times")
 	}
 }
+
+func TestRestartIsSaved(t *testing.T) {
+	idp, dir := newIdP(), t.TempDir()
+	r, a, err := reports(t, dir, minute, idp, entity, acs).Start("S-03")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := a.Exchanges[0].ID
+	if _, err := r.Begin(id); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Restart(id); err != nil {
+		t.Fatal(err)
+	}
+	rs := reports(t, dir, minute, idp, entity, acs)
+	if r, err = rs.Continue(only(t, rs).ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Begin(id); err != nil {
+		t.Fatal(err)
+	}
+	if x, _, err := r.Exchange(id); err != nil || !x.Restarted {
+		t.Errorf("%+v %v", x, err)
+	}
+}

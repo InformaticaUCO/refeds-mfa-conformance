@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"maps"
 	"net/url"
 	"slices"
@@ -55,6 +56,8 @@ type tester struct {
 	do      [][]suite.Factor              // instead of what the scenario says
 	noPause bool                          // ignores the wait of S-09
 	answer  func(i int, a *suite.Answers) // changes the answers
+	lose    int                           // the exchange, from 1, whose first response is lost, so that it is restarted
+	lost    []suite.Factor                // what is completed in the lost login
 }
 
 // drive runs a scenario as the tester would, and returns its part of the report.
@@ -74,6 +77,16 @@ func drive(t *testing.T, r *Run, idp *fakeidp.IdP, id string, who tester) suite.
 		do := step.Do
 		if who.do != nil {
 			do = who.do[i]
+		}
+		if who.lose == i+1 {
+			idp.SignIn(req.Redirect, who.lost, 0)
+			idp.Clock.Advance(5 * time.Minute)
+			if err := r.Restart(a.Exchanges[i].ID); err != nil {
+				t.Fatal(err)
+			}
+			if req, err = r.Begin(a.Exchanges[i].ID); err != nil {
+				t.Fatal(err)
+			}
 		}
 		pause := time.Duration(0)
 		if step.Pause && !who.noPause {
@@ -573,6 +586,53 @@ func TestNotJudged(t *testing.T) {
 			}
 			if got := entryOf(r.Report(), "R-4.2.4-a"); got.Outcome != suite.NotJudged {
 				t.Errorf("R-4.2.4-a: %s", got.Outcome)
+			}
+		})
+	}
+}
+
+// What was completed in a login whose response was lost still counts for the IdP, but nobody told the suite.
+func TestLostLogin(t *testing.T) {
+	const restarted = "it was restarted"
+	for _, tt := range []struct {
+		scenario string
+		lose     int
+		lost     []suite.Factor
+		decide   func(*fakeidp.Login)
+		why      string
+		want     map[string]suite.Outcome
+	}{
+		{scenario: "S-10", lose: 2, lost: []suite.Factor{suite.SecondFactor}, why: restarted},
+		{scenario: "S-11", lose: 2, lost: []suite.Factor{suite.PHRFactor}, why: restarted},
+		{scenario: "S-12", lose: 2, lost: []suite.Factor{suite.PHRFactor}, why: restarted},
+		{scenario: "S-14", lose: 2, why: restarted},
+		{scenario: "S-03", lose: 1, lost: []suite.Factor{suite.Password}, why: restarted},
+		{scenario: "S-08", lose: 1, lost: []suite.Factor{suite.Password}, why: restarted},
+		{scenario: "S-04", lose: 1, lost: []suite.Factor{suite.Password, suite.SecondFactor}, why: restarted},
+		// The IdP asked again for all that matters.
+		{scenario: "S-03", lose: 1, want: map[string]suite.Outcome{"R-4.2.2.1-a": suite.Met, "R-4.2.4-a": suite.Met}},
+		{scenario: "S-10", lose: 2, want: map[string]suite.Outcome{"R-4.2.2.1-a": suite.Met, "R-4.2.4-a": suite.Met}},
+		{scenario: "S-11", lose: 2, want: map[string]suite.Outcome{"R-4.2.3.1-a": suite.Met, "R-4.2.2.2-a": suite.Met}},
+		{scenario: "S-13", lose: 2, want: map[string]suite.Outcome{"R-4.2.3.1-a": suite.Met, "R-4.2.2.2-b": suite.Met}},
+		{scenario: "S-11", lose: 2, decide: assert(single), want: map[string]suite.Outcome{"R-4.2.2.2-a": suite.NotMet}},
+	} {
+		t.Run(fmt.Sprintf("%s %v", tt.scenario, tt.lost), func(t *testing.T) {
+			r, idp := setup(t, all)
+			idp.Decide = tt.decide
+			s := drive(t, r, idp, tt.scenario, tester{lose: tt.lose, lost: tt.lost})
+			got := outcomes(s)
+			for e, o := range got {
+				if (o == suite.NotMet || o == suite.Departs) && tt.want[e] != o {
+					t.Errorf("%s: %s: %+v", e, o, s.Verdicts)
+				}
+			}
+			for e, o := range tt.want {
+				if got[e] != o {
+					t.Errorf("%s: %q, want %q", e, got[e], o)
+				}
+			}
+			if why := strings.Join(s.NotJudged, "; "); !strings.Contains(why, tt.why) || tt.why == "" && why != "" {
+				t.Errorf("not judged: %q", why)
 			}
 		})
 	}

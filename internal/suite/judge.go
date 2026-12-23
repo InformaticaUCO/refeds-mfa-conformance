@@ -52,7 +52,7 @@ func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 		}
 		j.x, j.src = append(j.x, x), x
 		j.notes(x, i+1)
-		if why := x.notFollowed(i, earlier); why != "" {
+		if why := x.notFollowed(s, i, earlier); why != "" {
 			ready, known = false, false
 			j.pend(fmt.Sprintf("exchange %d: %s", i+1, why))
 		}
@@ -73,7 +73,10 @@ func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 }
 
 // notFollowed says why the answers do not tell the strength performed, if they do not.
-func (x *exchange) notFollowed(i int, earlier []Factor) string {
+func (x *exchange) notFollowed(s *Scenario, i int, earlier []Factor) string {
+	if x.Restarted && !x.askedAgain(earlier) {
+		return "it was restarted, and the IdP did not ask again for every factor, so what was completed in the lost login may still count: " + s.again()
+	}
 	if i == 0 && x.askedNothing() && x.isSuccess() && x.Response.Assertions > 0 {
 		return "the IdP answered without asking for anything, so there was a session already: the precondition did not hold"
 	}
@@ -84,6 +87,28 @@ func (x *exchange) notFollowed(i int, earlier []Factor) string {
 		return "the tester was asked again for a factor of the session and did not complete it"
 	}
 	return ""
+}
+
+// askedAgain says that nothing completed in a lost login can change the result: the IdP asked anew for all that the session lacked.
+func (x *exchange) askedAgain(earlier []Factor) bool {
+	has := func(f Factor) bool { return x.asked(f) || slices.Contains(earlier, f) }
+	switch {
+	case x.askedNothing(), len(earlier) == 0 && !x.asked(Password):
+		return false
+	case x.Request == PHR:
+		return has(PHRFactor)
+	case x.Request == General, x.Request == GeneralPHR:
+		return has(SecondFactor) || has(PHRFactor)
+	}
+	return true
+}
+
+// again says how to repeat the scenario.
+func (s *Scenario) again() string {
+	if strings.Contains(s.Preconditions, "fresh") {
+		return "start the scenario again with a fresh browser"
+	}
+	return "start the scenario again, with a remembered device and no session"
 }
 
 // partlyForced says that a forced authentication ended in an error without all the factors of the strength requested.
@@ -411,10 +436,19 @@ func (j *judge) belongs(t time.Time, x *exchange) bool {
 	return !t.Before(x.Sent.Add(-j.cfg.Tolerance)) && !t.After(x.Received.Add(j.cfg.Tolerance))
 }
 
+// time judges a time, unless a time that seems wrong may be that of a lost login.
+func (j *judge) time(ok bool, good, bad string, entries ...string) {
+	if !ok && slices.ContainsFunc(j.x, func(x *exchange) bool { return x.Restarted }) {
+		j.pend("AuthnInstant may be the time of the lost login, because an exchange was restarted: " + j.sc.again())
+		return
+	}
+	j.check(ok, j.sc.ID, good, bad, entries...)
+}
+
 // ownTime checks that AuthnInstant belongs to its only exchange.
 func (j *judge) ownTime(x *exchange, id string) {
 	if t, ok := x.latest(id); ok && j.clocksAgree(x) {
-		j.check(j.belongs(t, x), j.sc.ID, "AuthnInstant belongs to the exchange",
+		j.time(j.belongs(t, x), "AuthnInstant belongs to the exchange",
 			"AuthnInstant "+stamp(t)+" is outside the exchange, and there was no other step", "R-4.2.4-a", "R-4.2.4.2-a")
 	}
 }
@@ -487,7 +521,7 @@ func judgeS09(j *judge) {
 		return
 	}
 	in := !t.Before(x.Sent.Add(-j.cfg.Tolerance)) && !t.After(x.Received.Add(j.cfg.Tolerance-j.cfg.Wait()))
-	j.check(in, "S-09", "AuthnInstant is the time of the first factor", "AuthnInstant "+stamp(t)+" is not the time of the first factor",
+	j.time(in, "AuthnInstant is the time of the first factor", "AuthnInstant "+stamp(t)+" is not the time of the first factor",
 		"R-4.2.4-a", "R-4.2.4.2-a")
 }
 
@@ -517,7 +551,7 @@ func judgeS10(j *judge) {
 		return
 	}
 	if j.clocksAgree(x2) {
-		j.check(j.belongs(t, x1), "S-10", "AuthnInstant is the time of the password",
+		j.time(j.belongs(t, x1), "AuthnInstant is the time of the password",
 			"AuthnInstant "+stamp(t)+" is not the time of the password, the first factor of the session", "R-4.2.4-a", "R-4.2.4.2-a")
 	}
 }

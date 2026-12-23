@@ -192,7 +192,7 @@ func (r *Run) Begin(id string) (*sp.Request, error) {
 	}
 	x := *a.Exchanges[i]
 	if !x.Sent.IsZero() {
-		return nil, fmt.Errorf("this exchange has already started; if the login was lost, restart it in the page of %s: %w", a.Scenario, ErrState)
+		return nil, fmt.Errorf("this exchange has already started; if the login was lost, restart it in the page of %s or, if the user had completed anything, start the scenario again: %w", a.Scenario, ErrState)
 	}
 	now := r.now()
 	if now.Before(from) {
@@ -209,7 +209,8 @@ func (r *Run) Begin(id string) (*sp.Request, error) {
 	return req, nil
 }
 
-// Restart forgets the request of an exchange that has no response, so that it can begin again.
+// Restart forgets the request of an exchange that has no response, so that it can begin again. The mark that it leaves tells the
+// judge that the user may have completed something that nobody declared.
 func (r *Run) Restart(id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -221,7 +222,7 @@ func (r *Run) Restart(id string) error {
 	if x.Sent.IsZero() || x.Finished() {
 		return fmt.Errorf("only an exchange that is waiting can be restarted: %w", ErrState)
 	}
-	return r.replace(a, i, suite.Exchange{ID: x.ID, Request: x.Request, ForceAuthn: x.ForceAuthn})
+	return r.replace(a, i, suite.Exchange{ID: x.ID, Request: x.Request, ForceAuthn: x.ForceAuthn, Restarted: true})
 }
 
 // waiting finds the exchange that expects a response.

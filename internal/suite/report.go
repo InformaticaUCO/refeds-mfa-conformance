@@ -167,10 +167,12 @@ func (r *Report) each(f func(id string, x *exchange, done []Factor, known bool))
 		var done []Factor
 		known := true
 		for _, x := range s.Exchanges {
+			earlier := done
 			if x.Answers != nil {
-				done = append(done, x.Answers.Completed...)
+				done = slices.Concat(done, x.Answers.Completed)
 			}
 			if x := (&exchange{Exchange: x}); x.unready() == "" {
+				known = known && (!x.Restarted || x.askedAgain(earlier))
 				f(s.ID, x, done, known)
 			} else {
 				known = false

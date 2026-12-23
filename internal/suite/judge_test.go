@@ -290,6 +290,27 @@ func TestEvidenceNeedsConfirmedAnswers(t *testing.T) {
 	}
 }
 
+// After a restart, a time outside the exchange may be that of the lost login.
+func TestTimesAfterARestart(t *testing.T) {
+	x := func(n int, r Request, asked []Factor, o *Observation, restarted bool) *Exchange {
+		o.IssueInstant = at(n, 5*time.Minute)
+		return &Exchange{Request: r, Sent: at(n, 0), Received: at(n, 5*time.Minute), Restarted: restarted, Response: o, Answers: &Answers{Asked: asked, Completed: asked}}
+	}
+	early := func() *Observation { return assertion(at(0, -5*time.Minute), GeneralID) }
+	for _, restarted := range []bool{false, true} {
+		for id, xs := range map[string][]*Exchange{
+			"S-03": {x(0, General, gen, early(), restarted)},
+			"S-09": {x(0, General, gen, early(), restarted)},
+			"S-10": {x(0, None, pw, assertion(at(0, 0), passOnly), restarted), x(1, General, secondF, early(), false)},
+		} {
+			r := Find(id).Judge(minute, xs)
+			if departs := outcome(r, "R-4.2.4-a") == Departs; departs == restarted || strings.Contains(strings.Join(r.Pending, " "), "the lost login") != restarted {
+				t.Errorf("%s, restarted %v: %+v %q", id, restarted, r.Verdicts, r.Pending)
+			}
+		}
+	}
+}
+
 func errorWith(ref string) *Observation {
 	o := assertion(at(0, 5*time.Second), ref)
 	o.Status = other

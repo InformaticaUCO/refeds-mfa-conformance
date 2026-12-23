@@ -434,6 +434,9 @@ func TestRestart(t *testing.T) {
 	if !strings.Contains(body, "/exchanges/"+x.ID+"/restart") {
 		t.Error("no way to restart in the page")
 	}
+	if !strings.Contains(body, "start the scenario again") {
+		t.Error("the page does not say when a restart is not enough")
+	}
 	if code, _, h := c.post("/exchanges/"+x.ID+"/restart", url.Values{"scenario": {"S-03"}}); code != http.StatusSeeOther || h.Get("Location") != "/scenarios/S-03" {
 		t.Errorf("restart: %d", code)
 	}

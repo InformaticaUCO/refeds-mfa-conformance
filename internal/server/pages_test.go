@@ -179,7 +179,7 @@ func TestScenarioStepByStep(t *testing.T) {
 	c.post("/exchanges/"+xs[1].ID+"/restart", nil)
 	c.signIn(c.idp, view(1))
 	send(1, url.Values{})
-	page("done", correct, q1, next, "Asked for: nothing", `href="/report#R-4.2.3.2-a"`)
+	page("done", correct, q1, next, "Asked for: nothing", "Not judged: exchange 2: it was restarted")
 	c.shows("without a tester", c.page("/scenarios/S-01"), []string{"Nothing to do here", "R-4.3-g", "Next: S-02"}, []string{"/attempts"})
 }
 

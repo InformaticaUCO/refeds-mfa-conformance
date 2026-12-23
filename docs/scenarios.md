@@ -33,6 +33,12 @@ signature. The report shows the reason and never counts it as met.
 If the first exchange of a scenario brings an assertion although the IdP asked for nothing, there was a session already:
 the precondition did not hold, and only the common checks apply.
 
+If the login of an exchange was lost and the exchange restarted, the user may have completed factors that nobody declared.
+It is judged only if the IdP asked for something again, and with it for every factor of the requested strength that the
+earlier exchanges lack. For the first exchange, the password is always one of them. Otherwise only the common checks other
+than C-5 and C-6 apply. Even then, an `AuthnInstant` outside the expected times is not judged, because it may be that of
+the lost login. The report asks to start the scenario again.
+
 An entry with results from several scenarios takes the first of: not met, departs, permissive reading, met, recorded.
 The report lists every scenario behind it.
 

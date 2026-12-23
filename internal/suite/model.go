@@ -95,6 +95,7 @@ type Exchange struct {
 	ForceAuthn bool         `json:"force_authn"`
 	RequestID  string       `json:"request_id,omitempty"`
 	RequestXML string       `json:"request_xml,omitempty"`
+	Restarted  bool         `json:"restarted,omitempty"` // an earlier login of this exchange was lost
 	Sent       time.Time    `json:"sent,omitzero"`
 	Received   time.Time    `json:"received,omitzero"`
 	Response   *Observation `json:"response,omitempty"`
