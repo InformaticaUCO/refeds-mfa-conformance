@@ -1,6 +1,11 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"html"
+	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -177,5 +182,113 @@ func TestTimeline(t *testing.T) {
 	}
 	if got := timeline(&suite.Exchange{Sent: sent}); len(got) != 1 {
 		t.Errorf("without a response: %+v", got)
+	}
+}
+
+var (
+	scriptTag = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+	metaCSP   = regexp.MustCompile(`<meta http-equiv="Content-Security-Policy" content="([^"]*)">`)
+)
+
+func TestOnlyOurScriptIsAllowed(t *testing.T) {
+	c := setup(t)
+	_, served, h := c.do(http.MethodGet, "/report", "", "")
+	var saved strings.Builder
+	if err := WriteReport(&saved, reportOf(suite.NotMet)); err != nil {
+		t.Fatal(err)
+	}
+	for name, page := range map[string]string{"served": served, "saved": saved.String()} {
+		m := scriptTag.FindAllStringSubmatch(page, -1)
+		if len(m) != 1 || strings.Count(page, "<script") != 1 {
+			t.Fatalf("%s: %d scripts", name, len(m))
+		}
+		if m[0][1] != reportJS {
+			t.Errorf("%s: the script was rewritten", name)
+		}
+		sum := sha256.Sum256([]byte(m[0][1]))
+		src := "script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+		meta := metaCSP.FindStringSubmatchIndex(page)
+		if meta == nil || meta[0] > strings.Index(page, "<style") {
+			t.Fatalf("%s: no policy before the rest of the page", name)
+		}
+		for where, policy := range map[string]string{"meta": html.UnescapeString(page[meta[2]:meta[3]]), "header": h.Get("Content-Security-Policy")} {
+			if !strings.Contains(policy, src+";") || !strings.HasPrefix(policy, "default-src 'none'; ") || strings.Contains(policy, "script-src 'unsafe") {
+				t.Errorf("%s, %s: %s", name, where, policy)
+			}
+		}
+	}
+	if _, _, h := c.do(http.MethodGet, "/", "", ""); strings.Contains(h.Get("Content-Security-Policy"), "script-src") {
+		t.Error("a page without a script allows one")
+	}
+}
+
+func TestReportIsOneFile(t *testing.T) {
+	var b strings.Builder
+	if err := WriteReport(&b, reportOf(suite.Met, suite.NotMet, suite.NotJudged)); err != nil {
+		t.Fatal(err)
+	}
+	for _, re := range []string{`<link`, `<img`, `<iframe`, `\ssrc=`, `href="[^#]`, `@import`, `url\(`, `\son[a-z]+=`} {
+		if m := regexp.MustCompile(re).FindString(b.String()); m != "" {
+			t.Errorf("the report depends on something else: %q", m)
+		}
+	}
+}
+
+func TestScriptNeverBuildsHTML(t *testing.T) {
+	for _, bad := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment", "setHTML", "eval(", "Function(", "fetch(", "</script", "<!--"} {
+		if strings.Contains(reportJS, bad) {
+			t.Errorf("%s in the script", bad)
+		}
+	}
+}
+
+// Without JS nothing is hidden for good: every control that needs it is hidden instead.
+func TestReportWithoutJS(t *testing.T) {
+	r := reportOf(suite.NotMet, suite.Met, suite.Manual)
+	r.Entries[0].Verdicts = []suite.Verdict{{Entry: "R-a", Scenario: "S-03", Outcome: suite.NotMet, Reason: "wrong answer"}}
+	r.Scenarios = []suite.ScenarioReport{{ID: "S-03", Attempts: 1, Exchanges: []*suite.Exchange{{Sent: time.Now(), RequestXML: "<a/>"}}}}
+	var b strings.Builder
+	if err := WriteReport(&b, r); err != nil {
+		t.Fatal(err)
+	}
+	page := scriptTag.ReplaceAllString(b.String(), "")
+	for _, m := range regexp.MustCompile(`<button[^>]*>|<form[^>]*>`).FindAllString(page[:strings.Index(page, "<form")]+page[strings.Index(page, "</form>"):], -1) {
+		if !strings.Contains(m, " hidden") {
+			t.Errorf("shown, but it needs JS: %s", m)
+		}
+	}
+	if !regexp.MustCompile(`<form[^>]* hidden`).MatchString(page) {
+		t.Error("the filters are shown, but they need JS")
+	}
+	for _, id := range []string{`href="#S-03"`, `id="S-03"`, `href="#not-met"`, `id="not-met"`, "wrong answer"} {
+		if !strings.Contains(page, id) {
+			t.Errorf("%s is missing", id)
+		}
+	}
+}
+
+func TestEvidenceIsExact(t *testing.T) {
+	const raw = "\n<a b=\"1\">\r\n\t<c>&amp; +'</c>\n\n</a>\n"
+	r := reportOf()
+	r.Scenarios = []suite.ScenarioReport{{ID: "S-03", Exchanges: []*suite.Exchange{{Sent: time.Now(), RequestXML: "<r/>", Response: &suite.Observation{Raw: raw}}}}}
+	var b strings.Builder
+	if err := WriteReport(&b, r); err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)<pre[^>]*>\n(.*?)</pre>`).FindAllStringSubmatch(b.String(), -1) // a browser drops the first line break
+	if len(m) != 2 || strings.Contains(m[1][1], "\r") || html.UnescapeString(m[1][1]) != raw {
+		t.Errorf("%q", m)
+	}
+}
+
+func TestRefusedResponseIsShown(t *testing.T) {
+	r := reportOf()
+	r.Scenarios = []suite.ScenarioReport{{ID: "S-03", Exchanges: []*suite.Exchange{{Sent: time.Now(), Response: &suite.Observation{Refusal: "wrong audience"}}}}}
+	var b strings.Builder
+	if err := WriteReport(&b, r); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "wrong audience") {
+		t.Error("a refusal is not explained")
 	}
 }

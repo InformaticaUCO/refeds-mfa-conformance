@@ -1,0 +1,68 @@
+package server
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/base64"
+	"html/template"
+	"io"
+	"strings"
+
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
+)
+
+//go:embed assets
+var assets embed.FS
+
+//go:embed assets/report.js
+var reportJS string
+
+// reportCSP allows our script and no other. The saved report carries it in a <meta>, where frame-ancestors is not valid.
+var (
+	reportCSP     = strings.Replace(csp, "; ", "; script-src '"+scriptHash(reportJS)+"'; ", 1)
+	reportMetaCSP = strings.Replace(reportCSP, "; frame-ancestors 'none'", "", 1)
+)
+
+func scriptHash(js string) string {
+	sum := sha256.Sum256([]byte(js))
+	return "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+}
+
+var viewFuncs = template.FuncMap{
+	"css": func(name string) (template.CSS, error) {
+		b, err := assets.ReadFile("assets/" + name)
+		return template.CSS(b), err //nolint:gosec // our own file
+	},
+	"icon":         func(o suite.Outcome) template.HTML { return icons[o] },
+	"list":         list,
+	"timeline":     timeline,
+	"xml":          newXMLView,
+	"exact":        exact,
+	"reportPolicy": func() string { return reportMetaCSP },
+	"reportScript": func() template.JS { return template.JS(reportJS) }, //nolint:gosec // our own file, verbatim to match its hash
+}
+
+func svg(paths string) template.HTML {
+	return template.HTML(`<svg class="icon" viewBox="0 0 16 16" aria-hidden="true">` + paths + `</svg>`) //nolint:gosec // constants only
+}
+
+var icons = map[suite.Outcome]template.HTML{
+	suite.NotMet:        svg(`<path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>`),
+	suite.Departs:       svg(`<path d="M8 2L1.5 13.5h13zM8 6.5v3M8 11.6v.1"/>`),
+	suite.NotJudged:     svg(`<circle cx="8" cy="8" r="6" stroke-dasharray="2.2 2.5"/>`),
+	suite.Permissive:    svg(`<path d="M2 6.5c2-2.5 4-2.5 6 0s4 2.5 6 0M2 11.5c2-2.5 4-2.5 6 0s4 2.5 6 0"/>`),
+	suite.Met:           svg(`<path d="M2.5 8.5l3.5 3.5 7.5-8"/>`),
+	suite.Recorded:      svg(`<path d="M8 7.5v5M8 3.5v.1"/>`),
+	suite.NotApplicable: svg(`<path d="M3 8h10"/>`),
+	suite.Manual:        svg(`<rect x="2.5" y="2.5" width="11" height="11" rx="1"/>`),
+}
+
+// exact escapes s for a <pre>, with the carriage returns that an HTML parser would drop.
+func exact(s string) template.HTML {
+	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(s), "\r", "&#13;")) //nolint:gosec // escaped here
+}
+
+// WriteReport writes the readable report.
+func WriteReport(w io.Writer, r *suite.Report) error {
+	return pages.ExecuteTemplate(w, "report.html", newReportView(r))
+}

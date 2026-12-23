@@ -212,7 +212,7 @@ func TestPages(t *testing.T) {
 	if !strings.Contains(body, `name="choice" checked`) || !strings.Contains(body, "choose among") {
 		t.Error("the choice is not recorded")
 	}
-	if !strings.Contains(body, "R-4.2.2.1-a</td><td><span class=\"o met\">met") {
+	if !strings.Contains(body, "R-4.2.2.1-a</td><td><span class=\"o met\">") {
 		t.Error(body)
 	}
 	_, body, _ = c.do(http.MethodGet, "/scenarios/S-09", "", "")
@@ -249,7 +249,11 @@ func TestUntrustedContentIsEscaped(t *testing.T) {
 	c.json(http.MethodPost, "/api/exchanges/"+a.Exchanges[0].ID+"/answers", suite.Answers{Asked: []suite.Factor{suite.Password, suite.SecondFactor}, Completed: []suite.Factor{suite.Password, suite.SecondFactor}}, nil)
 	for _, p := range []string{"/report", "/scenarios/S-03", "/"} {
 		_, body, _ := c.do(http.MethodGet, p, "", "")
-		if strings.Contains(body, "<script") {
+		ours := 0
+		if p == "/report" {
+			ours = 1
+		}
+		if strings.Count(body, "<script") != ours || ours == 1 && !strings.Contains(body, "<script>"+reportJS+"</script>") {
 			t.Errorf("%s runs what the IdP sent", p)
 		}
 		if p == "/report" && !strings.Contains(body, "alert(1)") {

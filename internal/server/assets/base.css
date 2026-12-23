@@ -1,0 +1,99 @@
+/* Shared by every page: tokens, elements and outcome badges. */
+:root {
+  color-scheme: light dark;
+  --bg: #fff;
+  --surface: #f4f6f8;
+  --ink: #1a1f26;
+  --muted: #566170;
+  --line: #d3d9e0;
+  --accent: #0a5aa8;
+
+  --not-met: #a81420;
+  --not-met-bg: #fce9ea;
+  --departs: #7d4a00;
+  --departs-bg: #fcf0d9;
+  --not-judged: #48525f;
+  --not-judged-bg: #e9edf1;
+  --permissive: #0b5394;
+  --permissive-bg: #e3eefa;
+  --met: #17653a;
+  --met-bg: #e1f3e8;
+  --recorded: #5a3e96;
+  --recorded-bg: #eeeaf8;
+  --not-applicable: #566170;
+  --not-applicable-bg: transparent;
+  --manual: #0d5c66;
+  --manual-bg: #dff1f3;
+
+  --s1: .25rem;
+  --s2: .5rem;
+  --s3: .75rem;
+  --s4: 1rem;
+  --s6: 1.5rem;
+  --s8: 2.5rem;
+  --radius: 4px;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Liberation Mono", Menlo, Consolas, monospace;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12161b;
+    --surface: #1b2128;
+    --ink: #e4e8ed;
+    --muted: #a0abb8;
+    --line: #37414d;
+    --accent: #7ab8f5;
+
+    --not-met: #ff9a9f;
+    --not-met-bg: #45191d;
+    --departs: #f2c06b;
+    --departs-bg: #3d2c0d;
+    --not-judged: #bcc6d1;
+    --not-judged-bg: #2a323b;
+    --permissive: #8fc3f7;
+    --permissive-bg: #142f49;
+    --met: #83d6a4;
+    --met-bg: #12351f;
+    --recorded: #c3b0f3;
+    --recorded-bg: #2d2545;
+    --not-applicable: #a0abb8;
+    --manual: #7fd0da;
+    --manual-bg: #0f3338;
+  }
+}
+@media print { :root { color-scheme: light; } }
+
+*, ::before, ::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { font: 1rem/1.5 system-ui, sans-serif; color: var(--ink); background: var(--bg); max-width: 72rem; margin: 0 auto; padding: var(--s4); }
+h1, h2, h3, h4 { line-height: 1.25; text-wrap: balance; }
+a { color: var(--accent); }
+small { font-size: .85em; }
+code, pre { font-family: var(--mono); font-size: .875em; }
+code { overflow-wrap: anywhere; }
+pre { overflow: auto; max-height: 24rem; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
+fieldset { margin: var(--s2) 0; border: 1px solid var(--line); border-radius: var(--radius); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+button, select, input[type=search] { font: inherit; font-size: .9375rem; color: inherit; background: var(--bg); border: 1px solid var(--muted); border-radius: var(--radius); padding: .3rem .6rem; }
+button { cursor: pointer; }
+button:hover:enabled { background: var(--surface); }
+button:disabled { color: var(--muted); border-color: var(--line); cursor: default; }
+
+/* An outcome class sets --o and --o-bg for whatever uses them. */
+.not-met { --o: var(--not-met); --o-bg: var(--not-met-bg); }
+.departs-from-a-recommendation { --o: var(--departs); --o-bg: var(--departs-bg); }
+.not-judged { --o: var(--not-judged); --o-bg: var(--not-judged-bg); }
+.conforms-under-the-permissive-reading-of-A-1 { --o: var(--permissive); --o-bg: var(--permissive-bg); }
+.met { --o: var(--met); --o-bg: var(--met-bg); }
+.recorded { --o: var(--recorded); --o-bg: var(--recorded-bg); }
+.not-applicable { --o: var(--not-applicable); --o-bg: var(--not-applicable-bg); }
+.manual { --o: var(--manual); --o-bg: var(--manual-bg); }
+
+.icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.o { display: inline-flex; align-items: center; gap: .35em; padding: .1em .5em; border-radius: var(--radius); font-size: .8125rem; font-weight: 600; line-height: 1.35; color: var(--o); background: var(--o-bg); print-color-adjust: exact; }
+.not-judged.o { outline: 1px dashed var(--o); outline-offset: -1px; }
+
+.box, .bad { padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.bad { color: var(--not-met); border-color: currentColor; background: var(--not-met-bg); }

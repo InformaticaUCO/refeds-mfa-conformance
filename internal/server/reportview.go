@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
@@ -229,4 +230,18 @@ func offset(d time.Duration) string {
 		return "−" + (-d).String()
 	}
 	return "0s"
+}
+
+type xmlView struct{ Name, Key, XML string }
+
+func newXMLView(name, scenario string, exchange int, xml string) xmlView {
+	return xmlView{Name: name, Key: fmt.Sprintf("%s/%d/%s", scenario, exchange+1, name), XML: xml}
+}
+
+func list(fs []suite.Factor) string {
+	var out []string
+	for _, f := range fs {
+		out = append(out, string(f))
+	}
+	return strings.Join(out, ", ")
 }
