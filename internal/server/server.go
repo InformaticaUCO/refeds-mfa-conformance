@@ -54,6 +54,7 @@ type server struct {
 	reports *run.Reports
 	sp      *sp.SP
 	base    *url.URL
+	boot    string // differs each time the suite starts
 
 	saving sync.Mutex
 	save   Save
@@ -61,7 +62,7 @@ type server struct {
 
 // New returns the handler of the suite.
 func New(rs *run.Reports, s *sp.SP, base *url.URL, listen string, save Save) http.Handler {
-	h := &server{reports: rs, sp: s, base: base, save: save}
+	h := &server{reports: rs, sp: s, base: base, boot: rand.Text(), save: save}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /saml/metadata", h.metadata)
 	mux.HandleFunc("GET /start/{id}", h.start)
@@ -74,6 +75,7 @@ func New(rs *run.Reports, s *sp.SP, base *url.URL, listen string, save Save) htt
 	mux.HandleFunc("POST /exchanges/{id}/answers", h.answerForm)
 	mux.HandleFunc("POST /exchanges/{id}/restart", h.restartForm)
 	mux.HandleFunc("GET /report", h.report)
+	mux.HandleFunc("GET /events", h.events)
 
 	mux.HandleFunc("GET /api/reports", h.apiReports)
 	mux.HandleFunc("POST /api/reports", h.apiNewReport)

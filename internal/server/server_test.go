@@ -35,8 +35,9 @@ type client struct {
 	saved   []*suite.Report
 	saveErr error
 
-	dir    string
-	reboot func() // starts the suite again, with the same files
+	dir     string
+	reboot  func() // starts the suite again, with the same files
+	handler func() http.Handler
 }
 
 func setup(t *testing.T) *client { return setupWith(t, false) }
@@ -70,7 +71,7 @@ func setupWith(t *testing.T, sign bool) *client {
 		})
 	}
 	reboot()
-	*c = client{t: t, base: srv.URL, idp: idp, dir: dir, reboot: reboot, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	*c = client{t: t, base: srv.URL, idp: idp, dir: dir, reboot: reboot, handler: func() http.Handler { return h }, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	return c
 }
 
