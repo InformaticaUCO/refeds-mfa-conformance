@@ -198,6 +198,7 @@ func agreed(cases []*judge) (res Result) {
 	}
 	res.Notes = common(func(j *judge) []string { return j.res.Notes })
 	res.Pending = common(func(j *judge) []string { return j.res.Pending })
+	res.against = common(func(j *judge) []string { return j.res.against })
 	return res
 }
 

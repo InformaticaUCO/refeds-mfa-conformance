@@ -25,6 +25,7 @@ type Result struct {
 	Verdicts []Verdict
 	Notes    []string
 	Pending  []string // why something was not judged
+	against  []string // manual entries that it shows not to be so
 }
 
 // judgeCase applies the common checks and the answer rules to every exchange, and then the checks of the scenario. A
@@ -59,6 +60,7 @@ func (s *Scenario) judgeCase(c Settings, exchanges []*Exchange, verified []bool,
 			x.known = false
 			j.pend(fmt.Sprintf("exchange %d: not all the factors were asked for again, so the error may be right (A-5)", i+1))
 		}
+		j.res.against = append(j.res.against, x.against(s, i)...)
 		j.common(x)
 		if x.known {
 			j.answer(x, i)
@@ -801,6 +803,7 @@ func judgeS18(j *judge) {
 		j.met("S-18", which, "R-4.2.4-b", "R-4.2.4-a")
 	case j.belongs(t, x2):
 		j.fail("S-18", which+", in which there was no interaction", "R-4.2.4-b", "R-4.2.4-a")
+		j.res.against = append(j.res.against, "R-4.2.4-c", "R-4.2.4.3-a")
 	default:
 		j.recorded("S-18", which+" (A-27)", "R-4.2.4-b", "R-4.2.4-a")
 	}

@@ -464,6 +464,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Observable**: No. Configuration is internal to the IdP. Its effect on `AuthnInstant` is covered by R-4.2.4-b and R-4.2.4.4-a.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-25](#a-25))
 
 #### R-4.2.4.1-a
 
@@ -540,6 +541,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Observable**: No. The assertion does not list the factors used; only the user sees the prompts.
 - **Precondition**: None: not observable. The manual check covers only exchanges where an identifier of the profile is requested or asserted (A-25).
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-25](#a-25))
 - **Ambiguities**: [A-1](#a-1), [A-5](#a-5), [A-25](#a-25)
 
 #### R-4.2.5-c
@@ -552,6 +554,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Observable**: No. Only the user sees the interaction.
 - **Precondition**: None: not observable. The manual check covers only exchanges where an identifier of the profile is requested or asserted (A-25).
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-25](#a-25))
 - **Ambiguities**: [A-1](#a-1), [A-5](#a-5), [A-25](#a-25)
 
 ### §4.2.6 Error Handling
