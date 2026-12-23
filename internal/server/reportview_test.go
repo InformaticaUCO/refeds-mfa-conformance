@@ -365,7 +365,7 @@ func rendered(t *testing.T, r *suite.Report) string {
 func badReport() *suite.Report {
 	at := began(0).Add(5 * time.Second)
 	claim := turn{gen, pw, asserts(at, suite.GeneralID)}
-	return judged(everything, played("S-04", claim), played("S-07", claim), played("S-03", turn{gen, gen, asserts(at, "<b>evil</b>")}),
+	return judged(everything, played("S-08", turn{res, res, asserts(at, suite.PHRID)}), played("S-04", claim), played("S-07", claim), played("S-03", turn{gen, gen, asserts(at, "<b>evil</b>")}),
 		played("S-21", turn{pw, pw, asserts(at, passwordClass)}))
 }
 
