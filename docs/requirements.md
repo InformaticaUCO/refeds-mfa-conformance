@@ -372,9 +372,9 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: MUST NOT
 - **Binds**: IdP
 - **Observable**: Partly. An identifier in the `<saml:AuthnContextClassRef>` of the assertion is visible. The bypass happens inside the IdP, and the SP cannot know of it.
-- **Precondition**: A factor was bypassed or omitted, and someone other than the SP knows it. For General MFA, a challenge skipped on a remembered device does not count; for Phishing-Resistant MFA, one that replaced the phishing-resistant factor does (A-1). The clause does not depend on what the SP requested.
+- **Precondition**: A factor was bypassed or omitted, and someone other than the SP knows it. For General MFA, a challenge skipped on a remembered device does not count; for Phishing-Resistant MFA, one that replaced the phishing-resistant factor does (A-1). For General MFA, a factor verified earlier in the same session is not omitted (A-5). The clause does not depend on what the SP requested.
 - **Scope**: In
-- **Ambiguities**: [A-1](#a-1)
+- **Ambiguities**: [A-1](#a-1), [A-5](#a-5)
 
 ### §4.2.3 Step-Up and Session Reuse Requirements
 
@@ -827,7 +827,7 @@ Sentences of sections 3 and 4 that create no obligation.
 ## Ambiguities
 
 Points where the text allows more than one reading, or two clauses clash. The order of the readings is not a
-preference. All have a **Decision** by the maintainer; A-5 leaves one case undecided.
+preference. All have a **Decision** by the maintainer; A-5 leaves one point undecided.
 
 **Criterion**: ambiguities are decided by what the profile says and, where it is silent or allows two readings, by
 what the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0* (V1.0, 10 June 2026) says.
@@ -921,11 +921,14 @@ the case and the maintainer decides.
 
 **Consequence**: They differ when the forced request names no strength: under the first reading nothing in the profile requires more than one factor.
 
-**Entries**: R-4.2.5-b, R-4.2.5-c
+**Entries**: R-4.2.2.3-a, R-4.2.5-b, R-4.2.5-c
 
-**Decision** (2026-12-23): Reading 1 if the forced request names a strength: the required factors are those of that strength. Reading 2 if it names none: the policy of the IdP decides, as it would without the profile, and the suite does not judge how many factors it asked for. **Not decided**, and not judged by the suite for now: a forced request without a strength that the IdP answers with an identifier of the profile after asking for a single factor. Source: Maintainer’s decision.
+**Decision** (2026-12-23): Reading 1 if the forced request names a strength: the required factors are those of that strength. Reading 2 if it names none: the policy of the IdP decides, as it would without the profile, and the suite does not judge how many factors it asked for. In that second case, the IdP may ask for a single factor and answer with the General MFA identifier, supported by a second factor verified earlier in the same session: it conforms. Source: Maintainer’s decision.
 
 - **Reason**: an SP that does not ask for MFA should not cause behaviour that the user does not expect.
+- **Reason for the last case**: the SP asked for a new authentication, not for MFA, and gets it. The identifier is true for the session (§3.1), and the profile sets no limit on the age of the factors (§4.2.4). This is in line with A-12 and A-1.
+- **Limits**: a forced request that names a strength needs all the factors of that strength. The last case does not extend to the Phishing-Resistant identifier by means of a remembered device (A-1).
+- **Not decided**: the time in that response. The new factor dates from T1 and the second one from T0. A-3 gives T1 for the response to a forced request, but T0 by its rule for the time that goes with an identifier.
 
 ### A-6
 
