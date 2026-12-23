@@ -33,8 +33,17 @@ func askedForMore(w row) bool {
 	return slices.ContainsFunc(w.x.Answers.Asked, func(f suite.Factor) bool { return !slices.Contains(w.x.Answers.Completed, f) })
 }
 
+// touched says that all the user completed was an authenticator that asked for nothing.
+func touched(w row) bool {
+	return slices.Contains(w.done, suite.PHRFactor) && !generalDone(w.done, w.verified)
+}
+
 func lookFalse(rows []row) string {
 	var out []string
+	if some(rows, touched) {
+		out = append(out, "The IdP may count the authenticator as two factors without checking that it asked for a PIN, fingerprint or face (user verification in WebAuthn).")
+	}
+	rows = slices.DeleteFunc(slices.Clone(rows), touched)
 	if some(rows, askedForMore) {
 		out = append(out, "What the IdP does when the user cancels or fails the missing factor: it may count as a success.")
 	}
@@ -118,6 +127,10 @@ var problemList = []problem{
 		Kind: "downgrade-phr", Title: "The IdP answers Success when Phishing-Resistant MFA was not completed",
 		Should: "Return an error. Success with another value is not one, not even with General MFA.",
 		look:   lookDowngrade,
+	},
+	{
+		Kind: "either", Title: "The answer is wrong whether or not the user completed MFA",
+		Should: "Answer with only the identifier requested if the user completed what was requested, or else return an error.",
 	},
 	{
 		Kind: "missing-general", Title: "The IdP does not say that General MFA was performed",
@@ -247,7 +260,7 @@ var problemList = []problem{
 		Kind: "time-later", Title: "The time of authentication is later than the first factor",
 		Should: firstFactor,
 		look:   always("The IdP may write the time of the last factor, or that of the answer."),
-		note:   noteLater,
+		note:   noteTime,
 	},
 	{
 		Kind: "time-early", Title: "The time of authentication is from before the login",

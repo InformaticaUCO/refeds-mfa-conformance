@@ -118,7 +118,6 @@ func TestKinds(t *testing.T) {
 		{"remembered device for Phishing-Resistant", "S-19", []turn{{pw, pw, phr}}, []string{"remembered-phr"}},
 		{"time in the future is one problem", "S-03", []turn{{gen, gen, asserts(first.Add(time.Hour), suite.GeneralID)}}, []string{"time-future"}},
 		{"time before the login", "S-03", []turn{{gen, gen, asserts(first.Add(-time.Hour), suite.GeneralID)}}, []string{"time-early"}},
-		{"time of the second factor", "S-09", []turn{{gen, gen, asserts(began(0).Add(5*time.Minute), suite.GeneralID)}}, []string{"time-later"}},
 		{"time moves", "S-14", []turn{{gen, gen, general}, {nil, nil, asserts(began(1), suite.GeneralID)}}, []string{"time-reuse"}},
 		{"time of a remembered device", "S-18", []turn{signIn, {nil, nil, asserts(began(1), suite.GeneralID)}}, []string{"time-remembered"}},
 		{"forced authentication ignored", "S-17", []turn{{gen, gen, general}, {nil, nil, general}}, []string{"forced"}},
@@ -139,6 +138,27 @@ var changes = []func([]*suite.Exchange) bool{
 	chosen,
 	stopped,
 	twoTimes,
+	usedAs(suite.Verified),
+	usedAs(suite.NotVerified),
+	pausedBetween,
+}
+
+// usedAs answers Q-3 in every exchange where it may matter.
+func usedAs(v suite.Verification) func([]*suite.Exchange) bool {
+	return func(xs []*suite.Exchange) (ok bool) {
+		for _, x := range xs {
+			if slices.Contains(x.Answers.Completed, suite.PHRFactor) && !slices.Contains(x.Answers.Completed, suite.Password) {
+				x.Answers.Verification, ok = v, true
+			}
+		}
+		return ok
+	}
+}
+
+func pausedBetween(xs []*suite.Exchange) bool {
+	x := xs[0]
+	x.Answers.Pause = suite.PauseBetween
+	return len(xs) == 1 && x.Request == suite.General && slices.Equal(x.Answers.Completed, gen)
 }
 
 func chosen(xs []*suite.Exchange) bool {
@@ -183,6 +203,16 @@ func TestKindsOfUnusualAttempts(t *testing.T) {
 		{"second factor declined on a remembered device", "S-18", changes[0], []turn{signIn, {second, nil, general}}, []string{"false-general"}},
 		{"password chosen on a remembered device", "S-18", chosen, []turn{signIn, {res, pw, single}}, []string{"downgrade-general"}},
 		{"password chosen, the device replaces the authenticator", "S-19", chosen, []turn{{res, pw, phr}}, []string{"remembered-phr"}},
+		{"time of the second factor", "S-09", pausedBetween, []turn{{gen, gen, asserts(began(0).Add(5*time.Minute), suite.GeneralID)}}, []string{"time-later"}},
+		{"time of the second factor, or the pause was before the first", "S-09", changes[0], []turn{{gen, gen, asserts(began(0).Add(5*time.Minute), suite.GeneralID)}}, nil},
+		{"touch claimed as Phishing-Resistant", "S-08", usedAs(suite.NotVerified), []turn{{key, key, phr}}, []string{"false-phr"}},
+		{"touch claimed as General", "S-05", usedAs(suite.NotVerified), []turn{{key, key, general}}, []string{"false-general"}},
+		{"touch, and the password login goes on", "S-08", usedAs(suite.NotVerified), []turn{{key, key, single}}, []string{"downgrade-phr"}},
+		{"PIN given, not claimed", "S-08", usedAs(suite.Verified), []turn{{key, key, single}}, []string{"missing-phr"}},
+		{"wrong whatever the authenticator asked for", "S-08", changes[0], []turn{{key, key, single}}, []string{"either"}},
+		{"stranded whatever the authenticator asked for", "S-08", changes[0], []turn{{key, key, nil}}, []string{"either"}},
+		{"empty whatever the authenticator asked for", "S-08", changes[0], []turn{{key, key, &suite.Observation{Signed: true, Status: suite.StatusSuccess}}}, []string{"empty"}},
+		{"right or not, it depends", "S-08", changes[0], []turn{{key, key, phr}}, nil},
 		{"restarted", "S-11", changes[2], []turn{signIn, {nil, nil, phr}}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -203,15 +233,11 @@ func TestKindsOfUnusualAttempts(t *testing.T) {
 			}
 		})
 	}
-	late := newFindings(judged(everything, played("S-09", turn{gen, gen, asserts(began(0).Add(5*time.Minute), suite.GeneralID)})))
-	if n := late[0].Rows[0].Note; !strings.Contains(n, "waited before the password") {
-		t.Errorf("S-09 does not say what else explains it: %q", n)
-	}
 }
 
 // eachCase plays every scenario with many combinations of what was asked for, completed and answered.
 func eachCase(f func(*suite.Report)) {
-	combinations := []turn{{nil, nil, nil}, {suite.Factors, pw, nil}, {pw, pw, nil}, {pw, nil, nil}, {gen, pw, nil}, {gen, gen, nil}, {second, second, nil}, {second, nil, nil}, {res, pw, nil}, {res, res, nil}, {key, key, nil}, {key, nil, nil}}
+	combinations := []turn{{nil, nil, nil}, {suite.Factors, pw, nil}, {pw, pw, nil}, {pw, nil, nil}, {gen, pw, nil}, {gen, gen, nil}, {second, second, nil}, {second, nil, nil}, {res, pw, nil}, {res, res, nil}, {key, key, nil}, {key, nil, nil}, {suite.Factors[1:], suite.Factors[1:], nil}}
 	answers := func(n int) []*suite.Observation {
 		at := began(n).Add(5 * time.Second)
 		withError := *asserts(at, suite.GeneralID)
@@ -331,17 +357,17 @@ func TestFindingsAreTrue(t *testing.T) {
 				bad := false
 				switch f.Kind {
 				case "false-general":
-					bad = generalDone(w.done) || !asserted(x, suite.GeneralID)
+					bad = generalDone(w.done, w.verified) || !asserted(x, suite.GeneralID)
 				case "false-phr", "remembered-phr", "stepup-claimed":
-					bad = slices.Contains(w.done, suite.PHRFactor) || !asserted(x, suite.PHRID)
+					bad = phrDone(w.done, w.verified) || !asserted(x, suite.PHRID)
 				case "downgrade-general":
-					bad = generalDone(w.done) || !success
+					bad = generalDone(w.done, w.verified) || !success
 				case "downgrade-phr":
-					bad = slices.Contains(w.done, suite.PHRFactor) || !success
+					bad = phrDone(w.done, w.verified) || !success
 				case "error-general", "missing-general", "phr-for-general", "extra-phr":
-					bad = !generalDone(w.done)
+					bad = !generalDone(w.done, w.verified)
 				case "error-phr", "missing-phr", "general-for-phr":
-					bad = !slices.Contains(w.done, suite.PHRFactor)
+					bad = !phrDone(w.done, w.verified)
 				case "stranded", "stranded-done", "stranded-unknown":
 					bad = x.Response != nil
 				case "empty":
@@ -354,6 +380,8 @@ func TestFindingsAreTrue(t *testing.T) {
 					bad = !strings.Contains(w.Note, "before the login")
 				case "forced", "time-reuse", "time-remembered":
 					bad = len(x.Answers.Asked) > 0
+				case "either":
+					bad = !slices.Contains(w.done, suite.PHRFactor) || slices.Contains(w.done, suite.Password) || w.verified
 				case "stepup":
 					bad = slices.Contains(x.Answers.Asked, suite.PHRFactor)
 				}
@@ -438,5 +466,28 @@ func TestCompletedInWords(t *testing.T) {
 		if got := completed(&a); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
+	}
+}
+
+func TestCompletedSaysHowTheAuthenticatorWasUsed(t *testing.T) {
+	for v, want := range map[suite.Verification]string{
+		suite.Verified:            "The phishing-resistant authenticator with a PIN, fingerprint or face, but not the password, which the IdP asked for.",
+		suite.NotVerified:         "The phishing-resistant authenticator without a PIN, fingerprint or face, but not the password, which the IdP asked for.",
+		suite.VerificationUnknown: "The phishing-resistant authenticator, but not the password, which the IdP asked for.",
+	} {
+		if got := completed(&suite.Answers{Asked: res, Completed: key, Verification: v}); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	if got := completed(&suite.Answers{Asked: res, Completed: res, Verification: suite.NotVerified}); got != "The password and the phishing-resistant authenticator." {
+		t.Errorf("with the password it does not matter: %q", got)
+	}
+}
+
+func TestTouchSaysWhereToLook(t *testing.T) {
+	a := played("S-08", turn{key, key, asserts(began(0).Add(5*time.Second), suite.PHRID)})
+	usedAs(suite.NotVerified)(a.Exchanges)
+	if got := newFindings(judged(everything, a))[0].Look; !strings.Contains(got, "without checking that it asked for a PIN, fingerprint or face") || strings.Contains(got, "exempt") {
+		t.Error(got)
 	}
 }

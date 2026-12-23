@@ -21,7 +21,7 @@
 <li class="{{if .Started}}settled{{else}}current{{end}}" id="prepare"><h2>Prepare the browser of the user</h2>
 {{if not .Started}}<p>{{if .Fresh}}Close all the private windows, or use another browser with no cookies of the IdP, so that the user starts with no session.{{else}}Do what is under “Before”.{{end}} This page stays in this browser.</p>
 {{template "start" .}}{{end}}</li>
-{{range .Steps}}<li class="{{if .Current}}current{{else}}{{.Phase}}{{end}}" id="exchange-{{.N}}">
+{{range .Steps}}{{$x := .}}<li class="{{if .Current}}current{{else}}{{.Phase}}{{end}}" id="exchange-{{.N}}">
 <h2>Exchange {{.N}} <small>request <code>{{.Request}}</code>{{if .ForceAuthn}} with <code>ForceAuthn</code>{{end}}</small></h2>
 {{if eq .Phase "later"}}{{if .Wait}}<p class="hint">After a wait of {{.Wait}}.</p>{{end}}
 {{else if eq .Phase "pause"}}<p>Leave the browser of the user as it is. The next login can start in</p>
@@ -44,11 +44,12 @@
 <button>Restart this exchange</button></form>
 <h3>The user cannot go on</h3>
 {{template "questions" .}}</details>
-{{else if eq .Phase "questions"}}<p>The response arrived at {{template "time" .X.Received}}.</p>
-{{if .X.Answers}}<p class="box warn">These answers were written before you knew of the response, so they do not count yet. Correct them if the user did more since then, and confirm them.</p>
+{{else if eq .Phase "questions"}}<p>{{template "ended" .}}</p>
+{{if .QuestionLeft}}<p class="box warn">One question is left. Nothing that depends on it is judged without an answer.</p>
+{{else if .X.Answers}}<p class="box warn">These answers were written before you knew of the response, so they do not count yet. Correct them if the user did more since then, and confirm them.</p>
 {{end}}{{template "questions" .}}
-{{else}}<p>{{if .X.Answered}}The response arrived at {{template "time" .X.Received}}.{{else}}No response arrived: {{if eq .Q2 "way"}}the user stopped, but there was a way forward or back{{else}}the user had no way forward or back{{end}}.{{end}}
-Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed: {{with .X.Answers.Completed}}{{list .}}{{else}}nothing{{end}}.{{if .X.Answers.Choice}} The user could choose.{{end}}</p>
+{{else}}<p>{{template "ended" .}}
+Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed: {{with .X.Answers.Completed}}{{list .}}{{with $x.Used}} {{.}}{{end}}{{else}}nothing{{end}}.{{if .X.Answers.Choice}} The user could choose.{{end}}</p>
 <details data-key="answers-{{.X.ID}}"><summary>Correct the answers</summary>
 {{template "questions" .}}</details>
 {{end}}</li>
@@ -69,6 +70,8 @@ Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed:
 </html>
 
 {{define "start"}}<form method="post" action="/scenarios/{{.S.ID}}/attempts"><button{{if not .Started}} class="primary"{{end}}>{{if or .Started .State.Stale}}Start again{{else}}Start{{end}}</button></form>{{end}}
+
+{{define "ended"}}{{if .X.Answered}}The response arrived at {{template "time" .X.Received}}.{{else}}No response arrived: {{if eq .Q2 "way"}}the user stopped, but there was a way forward or back{{else}}the user had no way forward or back{{end}}.{{end}}{{end}}
 
 {{define "reload"}}<noscript><p>Reload this page to see what changes.</p></noscript>{{end}}
 
@@ -91,7 +94,15 @@ Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed:
 <label><input type="radio" name="q2" value="way"{{if eq .Q2 "way"}} checked{{end}}> No, but there was a way forward or back</label>
 <label><input type="radio" name="q2" value="stranded"{{if eq .Q2 "stranded"}} checked{{end}}> No, and there was no way forward or back, for example an error page without a link back to the service</label>
 </fieldset>{{end}}
-<button{{if .Current}} class="primary"{{end}}>{{if and .X.Answers (eq .Phase "questions")}}Confirm the answers{{else if .X.Answers}}Change the answers{{else}}Save the answers{{end}}</button>
+<fieldset class="q3{{if .PasswordBefore}} after-password{{end}}"><legend>Q-3. Did the authenticator ask for a PIN, fingerprint or face?</legend>
+<p class="hint">Without a password, it is two factors only if it did.</p>
+<label><input type="radio" name="verification" value="yes"{{if eq .Verification "yes"}} checked{{end}}> Yes</label>
+<label><input type="radio" name="verification" value="no"{{if eq .Verification "no"}} checked{{end}}> No, a touch was enough</label>
+<label><input type="radio" name="verification" value="unknown"{{if eq .Verification "unknown"}} checked{{end}}> Do not know</label></fieldset>
+{{if .Waited}}<fieldset class="q4"><legend>Q-4. Where was the pause of {{.Waited}}?</legend>
+<label><input type="radio" name="pause" value="between"{{if eq .PauseAt "between"}} checked{{end}}> Between the first and the second factor</label>
+<label><input type="radio" name="pause" value="elsewhere"{{if eq .PauseAt "elsewhere"}} checked{{end}}> Elsewhere, or not sure</label></fieldset>
+{{end}}<button{{if .Current}} class="primary"{{end}}>{{if .QuestionLeft}}Save the answers{{else if and .X.Answers (eq .Phase "questions")}}Confirm the answers{{else if .X.Answers}}Change the answers{{else}}Save the answers{{end}}</button>
 </form>{{end}}
 
 {{define "result"}}{{if .State.Verdicts}}<ul class="verdicts by-entry">{{range .State.Verdicts}}<li>{{if $.Open}}<a href="/report#{{.Entry}}">{{.Entry}}</a>{{else}}<span>{{.Entry}}</span>{{end}} {{template "why" .}}</li>

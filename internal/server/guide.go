@@ -32,7 +32,15 @@ type step struct {
 	NotBefore time.Time
 	Pause     time.Duration // between the two factors
 	StartURL  string
+	Left3     bool // Q-3 is not answered
+	Left4     bool
+
+	PasswordBefore bool          // in the session, so that Q-3 is needed only if it is asked for again
+	Waited         time.Duration // the pause that Q-4 is about, or none
 }
+
+// QuestionLeft says that the rest is answered.
+func (s step) QuestionLeft() bool { return s.Left3 || s.Left4 }
 
 // Current says that this is what is due now.
 func (s step) Current() bool { return s.Phase != later && s.Phase != settled }
@@ -54,6 +62,17 @@ func stepsOf(c suite.Settings, sc *suite.Scenario, xs []*suite.Exchange, now tim
 				from = xs[i-1].Received.Add(s.Wait)
 			}
 			s.Phase = phaseOf(xs[i], now.Before(from))
+			s.PasswordBefore = suite.PasswordBefore(xs, i)
+			if sc.PauseMatters(c, xs[i], i) {
+				s.Waited = c.Wait()
+			}
+			if s.Phase == settled {
+				qs := sc.Unanswered(c, xs, i)
+				s.Left3, s.Left4 = slices.Contains(qs, suite.Q3), slices.Contains(qs, suite.Q4)
+				if s.QuestionLeft() {
+					s.Phase = questions
+				}
+			}
 			if s.Phase == pause {
 				s.NotBefore, s.Left = from, time.Duration(math.Ceil(from.Sub(now).Seconds()))*time.Second
 			}
@@ -185,6 +204,20 @@ func (s step) Completed(f suite.Factor) bool { return slices.Contains(s.answers(
 
 // Choice says that the factors asked for were alternatives.
 func (s step) Choice() bool { return s.answers().Choice }
+
+// Verification is the answer to Q-3.
+func (s step) Verification() suite.Verification { return s.answers().Verification }
+
+// Used tells the answer to Q-3 if it matters.
+func (s step) Used() string {
+	if a := s.answers(); slices.Contains(a.Completed, suite.PHRFactor) && !slices.Contains(a.Completed, suite.Password) {
+		return a.Verification.UsedAs()
+	}
+	return ""
+}
+
+// PauseAt is the answer to Q-4.
+func (s step) PauseAt() suite.Pause { return s.answers().Pause }
 
 // Q2 is the value of the field with that name.
 func (s step) Q2() string {

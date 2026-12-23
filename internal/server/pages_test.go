@@ -263,3 +263,115 @@ func TestPagesCarryTheVersion(t *testing.T) {
 		}
 	}
 }
+
+// Q-3 and Q-4 are in the form, and the style shows them by what is ticked, without JS.
+func TestQuestionsThatNotEveryExchangeNeeds(t *testing.T) {
+	c := setup(t)
+	const (
+		q3, q4  = `name="verification"`, `name="pause"`
+		left    = "One question is left"
+		choose3 = `name="verification" value="no" checked`
+		choose4 = `name="pause" value="elsewhere" checked`
+	)
+	css, err := assets.ReadFile("assets/guide.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(css); !strings.Contains(s, "@supports selector(:has(*))") || strings.Index(s, ".q3") < strings.Index(s, "@supports") {
+		t.Error("a browser without :has never shows the questions")
+	}
+	begin := func(scenario string) []exchangeView {
+		var a attempt
+		c.json(http.MethodPost, "/api/scenarios/"+scenario+"/attempts", nil, &a)
+		return a.Exchanges
+	}
+	answer := func(id string, form url.Values) {
+		t.Helper()
+		if code, body, _ := c.post("/exchanges/"+id+"/answers", form); code != http.StatusSeeOther {
+			t.Fatalf("%d %s", code, body)
+		}
+	}
+	c.idp.Passwordless = true
+
+	x := begin("S-08")[0]
+	x.Complete = key
+	c.signIn(c.idp, x)
+	c.shows("S-08", c.page("/scenarios/S-08"), []string{q3, `class="q3"`, "Do not know"}, []string{q4, left, " required"})
+	form := url.Values{"asked": {"phishing-resistant"}, "completed": {"phishing-resistant"}}
+	answer(x.ID, form)
+	c.shows("not answered", c.page("/scenarios/S-08"), []string{q3, left, `value="phishing-resistant" aria-label="phishing-resistant completed" checked`}, []string{"Correct the answers", "before you knew"})
+	c.shows("home", c.page("/"), []string{"answer the questions of exchange 1"}, nil)
+	c.shows("to do", c.page("/report"), []string{`<b>Finish</b> <a href="#S-08">`, "Answer the question in the scenario"}, nil)
+	form.Set("verification", "no")
+	answer(x.ID, form)
+	c.shows("answered", c.page("/scenarios/S-08"), []string{choose3, "Correct the answers", "phishing-resistant without a PIN, fingerprint or face"}, []string{left})
+	c.shows("to do", c.page("/report"), []string{`<b>Repeat</b> <a href="#S-08">`, "this user cannot test Phishing-Resistant MFA"}, nil)
+	form.Set("verification", "maybe")
+	if code, _, _ := c.post("/exchanges/"+x.ID+"/answers", form); code != http.StatusBadRequest {
+		t.Errorf("unknown answer: %d", code)
+	}
+
+	c.idp.FreshBrowser()
+	x = begin("S-09")[0]
+	c.shows("S-09, no response", c.page("/scenarios/S-09"), nil, []string{q4})
+	c.signIn(c.idp, x)
+	c.shows("S-09", c.page("/scenarios/S-09"), []string{q4, `class="q4"`, "2m10s"}, []string{left})
+	form = url.Values{"asked": {"password", "second-factor"}, "completed": {"password", "second-factor"}}
+	answer(x.ID, form)
+	c.shows("S-09, not answered", c.page("/scenarios/S-09"), []string{q4, left}, nil)
+	form.Set("pause", "elsewhere")
+	answer(x.ID, form)
+	c.shows("S-09, answered", c.page("/scenarios/S-09"), []string{choose4, "Correct the answers"}, []string{left})
+
+	c.idp.FreshBrowser()
+	x = begin("S-09")[0]
+	x.Pause = 0
+	c.signIn(c.idp, x)
+	c.shows("S-09, too short to ask", c.page("/scenarios/S-09"), nil, []string{q4})
+
+	// The password of an earlier exchange counts too.
+	c.idp.FreshBrowser()
+	xs := begin("S-11")
+	c.idp.Passwordless = false
+	c.signIn(c.idp, xs[0])
+	answer(xs[0].ID, url.Values{"asked": {"password"}, "completed": {"password"}})
+	c.signIn(c.idp, xs[1])
+	c.shows("after a password", c.page("/scenarios/S-11"), []string{`class="q3 after-password"`}, nil)
+	answer(xs[1].ID, url.Values{"asked": {"phishing-resistant"}, "completed": {"phishing-resistant"}})
+	c.shows("after a password, answered", c.page("/scenarios/S-11"), nil, []string{left})
+}
+
+func TestNewAnswersByTheAPI(t *testing.T) {
+	c := setup(t)
+	c.idp.Passwordless = true
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/S-08/attempts", nil, &a)
+	x := a.Exchanges[0]
+	x.Complete = key
+	c.signIn(c.idp, x)
+	send := func(more map[string]any) int {
+		in := map[string]any{"asked": key, "completed": key}
+		for k, v := range more {
+			in[k] = v
+		}
+		return c.json(http.MethodPost, "/api/exchanges/"+x.ID+"/answers", in, nil)
+	}
+	state := func() string {
+		var one struct {
+			Result suite.ScenarioReport `json:"result"`
+		}
+		c.json(http.MethodGet, "/api/scenarios/S-08", nil, &one)
+		return strings.Join(one.Result.NotJudged, "; ")
+	}
+	if code := send(nil); code != http.StatusNoContent || !strings.Contains(state(), "Q-3 not answered") {
+		t.Errorf("an existing call: %d %q", code, state())
+	}
+	for _, bad := range []map[string]any{{"user_verification": "maybe"}, {"user_verification": true}, {"pause": "later"}, {"verified": "yes"}} {
+		if code := send(bad); code != http.StatusBadRequest {
+			t.Errorf("%v: %d", bad, code)
+		}
+	}
+	if code := send(map[string]any{"user_verification": "yes"}); code != http.StatusNoContent || state() != "" {
+		t.Errorf("%d %q", code, state())
+	}
+}

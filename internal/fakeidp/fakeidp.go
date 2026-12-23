@@ -91,8 +91,9 @@ func (l *Login) Has(id string) bool { return slices.Contains(l.Contexts, id) }
 func Stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05Z") }
 
 type session struct {
-	first time.Time
-	done  []suite.Factor
+	first    time.Time
+	done     []suite.Factor
+	verified bool // the authenticator asked for a PIN, fingerprint or face
 }
 
 // IdP is one IdP with one browser.
@@ -116,6 +117,11 @@ type IdP struct {
 	session        session
 	n              int
 	KeepTimeForced bool // a forced authentication keeps the earlier time
+
+	Passwordless bool          // the authenticator is asked for first, and the password only if it is not enough
+	Touch        bool          // the authenticator of the user asks for no PIN, fingerprint or face
+	TrustTouch   bool          // breach: such an authenticator counts as two factors
+	PauseFirst   time.Duration // that the user makes before the first factor
 }
 
 var (
@@ -193,8 +199,9 @@ func (p *IdP) SignIn(redirect string, do []suite.Factor, pause time.Duration) (l
 
 func (p *IdP) authenticate(l *Login, do []suite.Factor, pause time.Duration) {
 	var now []suite.Factor // done, as far as this request is concerned
+	verified := false
 	if !l.Force {
-		now = slices.Clone(p.session.done)
+		now, verified = slices.Clone(p.session.done), p.session.verified
 	}
 	ask := func(f suite.Factor) {
 		if slices.Contains(now, f) || slices.Contains(p.Skip, f) {
@@ -202,6 +209,8 @@ func (p *IdP) authenticate(l *Login, do []suite.Factor, pause time.Duration) {
 		}
 		if len(l.Completed) > 0 {
 			p.Clock.Advance(pause)
+		} else if len(l.Asked) == 0 {
+			p.Clock.Advance(p.PauseFirst)
 		}
 		p.Clock.Advance(time.Second)
 		l.Asked = append(l.Asked, f)
@@ -214,27 +223,37 @@ func (p *IdP) authenticate(l *Login, do []suite.Factor, pause time.Duration) {
 			p.session.first = p.now()
 		}
 		p.session.done = append(p.session.done, f)
+		if f == suite.PHRFactor && !p.Touch {
+			verified, p.session.verified = true, true
+		}
+	}
+	hasPHR := func() bool {
+		return slices.Contains(now, suite.PHRFactor) && (slices.Contains(now, suite.Password) || verified || p.TrustTouch)
 	}
 
-	ask(suite.Password)
+	if p.Passwordless && !slices.Contains(now, suite.Password) && slices.Contains(do, suite.PHRFactor) {
+		ask(suite.PHRFactor)
+	}
+	if !hasPHR() && (len(l.Contexts) > 0 || !slices.Contains(now, suite.PHRFactor)) {
+		ask(suite.Password)
+	}
 	wantGeneral, wantPHR := l.Has(suite.GeneralID) && (!p.NoGeneral || !p.NoPHR), l.Has(suite.PHRID) && !p.NoPHR
 	switch {
 	case wantPHR && !wantGeneral:
 		ask(suite.PHRFactor)
-	case wantGeneral && !slices.Contains(now, suite.PHRFactor) && !slices.Contains(now, suite.SecondFactor) && !p.Remembered:
+	case wantGeneral && !hasPHR() && !slices.Contains(now, suite.SecondFactor) && !p.Remembered:
 		if p.NoGeneral || slices.Contains(do, suite.PHRFactor) {
 			ask(suite.PHRFactor)
 		} else {
 			ask(suite.SecondFactor)
 		}
 	}
-	hasPHR := slices.Contains(now, suite.PHRFactor)
 	switch {
-	case len(l.Contexts) == 0 && slices.Contains(now, suite.Password):
+	case len(l.Contexts) == 0 && (slices.Contains(now, suite.Password) || slices.Contains(now, suite.PHRFactor)):
 		l.Assert(Single)
-	case wantGeneral && (hasPHR || slices.Contains(now, suite.SecondFactor) || p.Remembered):
+	case wantGeneral && (hasPHR() || slices.Contains(now, suite.Password) && (slices.Contains(now, suite.SecondFactor) || p.Remembered)):
 		l.Assert(suite.GeneralID)
-	case wantPHR && hasPHR:
+	case wantPHR && hasPHR():
 		l.Assert(suite.PHRID)
 	default:
 		l.Fail(suite.StatusNoAuthnContext)

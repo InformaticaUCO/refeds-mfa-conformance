@@ -183,17 +183,18 @@ func worst(vs []Verdict) Outcome {
 }
 
 // each calls f for every exchange that can be judged, with all that was completed in its session so far, if known.
-func each(xs []*Exchange, f func(x *exchange, done []Factor, known bool)) {
-	var done []Factor
+func each(xs []*Exchange, f func(i int, x *exchange, done []Factor, known bool)) {
+	var done session
 	known := true
-	for _, x := range xs {
-		earlier := done
+	for i, given := range xs {
+		earlier, x := done, newExchange(given)
 		if x.Answers != nil {
-			done = slices.Concat(done, x.Answers.Completed)
+			x.verified = x.Answers.Verification == Verified
+			done = done.and(x)
 		}
-		if x := newExchange(x); x.unready() == "" {
+		if x.unready() == "" {
 			known = known && (!x.Restarted || x.askedAgain(earlier))
-			f(x, done, known)
+			f(i, x, done.done, known)
 		} else {
 			known = false
 		}
@@ -232,7 +233,7 @@ func (r *Report) contradictions(c Settings, attempts []*Attempt) Declarations {
 }
 
 func (r *Report) contradicted(d *Declarations, id string, xs []*Exchange) {
-	each(xs, func(x *exchange, _ []Factor, _ bool) {
+	each(xs, func(_ int, x *exchange, _ []Factor, _ bool) {
 		if x.has(PHRID) && !d.PHR {
 			d.PHR = true
 			r.Warnings = append(r.Warnings, id+": the IdP asserted the Phishing-Resistant identifier, but D-2 says that it does not offer it")
@@ -250,12 +251,12 @@ func (r *Report) contradicted(d *Declarations, id string, xs []*Exchange) {
 // manual collects the answers of the tester that bear on a manual entry.
 func (r *Report) manual(entry string) (out []string) {
 	for _, s := range r.Scenarios {
-		each(s.Exchanges, func(x *exchange, done []Factor, known bool) {
+		each(s.Exchanges, func(i int, x *exchange, done []Factor, known bool) {
 			if known && (entry == "R-4.1-b" && x.has(GeneralID) || entry == "R-4.1-d" && x.has(PHRID)) {
-				out = append(out, fmt.Sprintf("%s: identifier asserted after the user completed %v in the session", s.ID, done))
+				out = append(out, fmt.Sprintf("%s: identifier asserted after the user completed %v in the session%s", s.ID, done, used(s.Exchanges, i)))
 			}
 			if (entry == "R-4.2.5-b" || entry == "R-4.2.5-c") && x.ForceAuthn {
-				out = append(out, fmt.Sprintf("%s: the IdP asked for %v; the user completed %v", s.ID, x.Answers.Asked, x.Answers.Completed))
+				out = append(out, fmt.Sprintf("%s: the IdP asked for %v; the user completed %v%s", s.ID, x.Answers.Asked, x.Answers.Completed, used([]*Exchange{x.Exchange}, 0)))
 			}
 		})
 	}

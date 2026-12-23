@@ -187,6 +187,9 @@ func TestAutomation(t *testing.T) {
 			}
 			login := c.signIn(idp, x)
 			ans := suite.Answers{Asked: append([]suite.Factor{}, login.Asked...), Completed: login.Completed}
+			if x.Pause > 0 {
+				ans.Pause = suite.PauseBetween
+			}
 			if code := c.json(http.MethodPost, "/api/exchanges/"+x.ID+"/answers", ans, nil); code != http.StatusNoContent {
 				t.Fatalf("%s: answers %d", s.ID, code)
 			}

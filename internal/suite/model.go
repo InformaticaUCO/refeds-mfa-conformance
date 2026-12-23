@@ -58,13 +58,35 @@ const (
 // Factors lists the valid answers to Q-1.
 var Factors = []Factor{Password, SecondFactor, PHRFactor}
 
-// Answers to Q-1 and Q-2. The pointers are nil when not answered.
+// Verification is the answer to Q-3: whether the authenticator asked for a PIN, fingerprint or face. Empty if not answered.
+type Verification string
+
+// Answers to Q-3.
+const (
+	Verified            Verification = "yes"
+	NotVerified         Verification = "no"
+	VerificationUnknown Verification = "unknown"
+)
+
+// Pause is the answer to Q-4: where the user waited in S-09. Empty if not answered.
+type Pause string
+
+// Answers to Q-4.
+const (
+	PauseBetween   Pause = "between"
+	PauseElsewhere Pause = "elsewhere" // or not sure
+)
+
+// Answers to the questions. The pointers are nil when not answered.
 type Answers struct {
 	Asked       []Factor `json:"asked"`
 	Completed   []Factor `json:"completed"`
 	Choice      bool     `json:"choice,omitempty"` // Asked are alternatives
 	StillTrying *bool    `json:"still_trying,omitempty"`
 	WayOut      *bool    `json:"way_out,omitempty"`
+
+	Verification Verification `json:"user_verification,omitempty"` // of the phishing-resistant authenticator
+	Pause        Pause        `json:"pause,omitempty"`
 }
 
 // Abandoned says that the user stopped and no response is expected.
@@ -79,7 +101,8 @@ func (a *Answers) AskedBeyond(fs ...Factor) (asked, sure bool) {
 			unused++
 		}
 	}
-	if a.Choice && unused > 0 && slices.Contains(a.Completed, Password) && performed(a.Completed) == single {
+	onlyPassword := len(a.Completed) > 0 && !slices.ContainsFunc(a.Completed, func(f Factor) bool { return f != Password })
+	if a.Choice && unused > 0 && onlyPassword {
 		return false, unused == 1
 	}
 	return slices.ContainsFunc(fs, func(f Factor) bool { return slices.Contains(a.Asked, f) }), true

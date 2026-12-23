@@ -240,7 +240,7 @@ func (rs *Reports) Describe(id string) (Saved, error) {
 		s.Problem = err.Error()
 		return s, nil
 	}
-	s.Done, s.Scenarios = progress(suite.NewReport(setup.Settings, f.IdP, f.Attempts, rs.now()))
+	s.Done, s.Scenarios = progress(setup.Settings, suite.NewReport(setup.Settings, f.IdP, f.Attempts, rs.now()))
 	return s, nil
 }
 
@@ -326,22 +326,23 @@ func (rs *Reports) change(r *Run) {
 	rs.changes.notify()
 }
 
-func progress(rep *suite.Report) (done, total int) {
+func progress(c suite.Settings, rep *suite.Report) (done, total int) {
 	for _, s := range rep.Scenarios {
-		if len(s.Missing) > 0 || len(suite.Find(s.ID).Steps) == 0 {
+		sc, missing := suite.Find(s.ID).For(c.Declarations)
+		if len(missing) > 0 || len(sc.Steps) == 0 {
 			continue
 		}
 		total++
-		if complete(s.Exchanges) {
+		if complete(c, sc, s.Exchanges) {
 			done++
 		}
 	}
 	return done, total
 }
 
-func complete(xs []*suite.Exchange) bool {
-	for _, x := range xs {
-		if !x.Settled() {
+func complete(c suite.Settings, sc *suite.Scenario, xs []*suite.Exchange) bool {
+	for i, x := range xs {
+		if !x.Settled() || len(sc.Unanswered(c, xs, i)) > 0 {
 			return false
 		}
 		if x.Answers.Abandoned() {

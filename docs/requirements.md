@@ -65,7 +65,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-27](#a-27)
+- **Ambiguities**: [A-27](#a-27), [A-29](#a-29)
 
 ### §3.2 Factor Independence
 
@@ -174,7 +174,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Scope**: Manual check
 - **Effective level**: definition. Its conditions are MUST or MUST NOT: those of R-3.4-a, plus R-3.5-a and R-3.5-b.
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-16](#a-16)
+- **Ambiguities**: [A-16](#a-16), [A-29](#a-29)
 
 ## Section 4: signalling
 
@@ -234,7 +234,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Scope**: Manual check
 - **Effective level**: binding, by A-18: a failure is a breach.
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-18](#a-18)
+- **Ambiguities**: [A-18](#a-18), [A-29](#a-29)
 
 ### §4.2.1 SP/RP Request Requirements
 
@@ -335,7 +335,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place, which is a breach. If no response arrives, the SP cannot tell “not yet” from “never” without a timeout and an operator (A-9).
 - **Precondition**: The request carries only identifiers of the profile: General MFA, alone or together with Phishing-Resistant MFA. The IdP performed neither strength, for example because the user completed a single factor on a device that is not remembered. The IdP could send a response, and the user is no longer trying, which the operator declares (A-9). The cause does not matter.
 - **Scope**: In
-- **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-9](#a-9), [A-23](#a-23)
+- **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-9](#a-9), [A-23](#a-23), [A-29](#a-29)
 
 #### R-4.2.2.2-a
 
@@ -348,7 +348,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Precondition**: The SP requested only Phishing-Resistant MFA. The user completed it, now or earlier in an IdP session that is reused.
 - **Scope**: In
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-6](#a-6), [A-13](#a-13), [A-15](#a-15), [A-19](#a-19)
+- **Ambiguities**: [A-6](#a-6), [A-13](#a-13), [A-15](#a-15), [A-19](#a-19), [A-29](#a-29)
 
 #### R-4.2.2.2-b
 
@@ -360,7 +360,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place, which is a breach. If no response arrives, the SP cannot tell “not yet” from “never” without a timeout and an operator (A-9).
 - **Precondition**: The SP requested only Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only, or a remembered device replaced the phishing-resistant factor. The IdP could send a response, and the user is no longer trying, which the operator declares (A-9). The cause does not matter.
 - **Scope**: In
-- **Ambiguities**: [A-1](#a-1), [A-7](#a-7), [A-9](#a-9), [A-19](#a-19), [A-23](#a-23)
+- **Ambiguities**: [A-1](#a-1), [A-7](#a-7), [A-9](#a-9), [A-19](#a-19), [A-23](#a-23), [A-29](#a-29)
 
 #### R-4.2.2.3-a
 
@@ -1309,6 +1309,21 @@ The paragraphs of §4.2.4 without a number and §4.2.5 speak of “an IdP” in 
 **Entries**: R-4.2.2.3-a, R-4.2.4.1-a, R-4.3-c
 
 **Decision** (2026-12-23): The suite does not trigger unsolicited responses, so they are not judged. Source: criterion 4.
+
+### A-29
+
+**A phishing-resistant authenticator used alone: one factor or two?**
+
+§3.5 defines a phishing-resistant factor, and an event as Phishing-Resistant MFA only if it also meets §3.1, which needs two types of factors. The profile does not say what an authenticator used alone counts as.
+
+1. It is always two factors.
+2. It is what the user has, and a second factor only if it also asks for something the user knows or is: a PIN, a fingerprint or a face.
+
+**Consequence**: Decides whether an IdP that asserts either identifier after a touch of a security key conforms.
+
+**Entries**: R-3.1-a, R-3.5-c, R-4.1-d, R-4.2.2.1-d, R-4.2.2.2-a, R-4.2.2.2-b
+
+**Decision** (2026-12-23): Reading 2. Without a PIN, fingerprint or face, and without a password, it is a single factor: neither identifier may be asserted, and an error is right. The operator says how it was used. With only a second factor besides it, both may be something the user has, so the strength is not known. Source: criterion 1, §3.1 and §3.5.
 
 ## Keyword check
 

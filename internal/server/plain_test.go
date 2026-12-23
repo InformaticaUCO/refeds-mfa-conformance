@@ -47,6 +47,9 @@ func TestEveryReasonIsInPlainWords(t *testing.T) {
 			if a := adviceFor(why); a.Why == "" || a.Do == "" && a.Action != none {
 				t.Fatalf("no advice for %q", why)
 			}
+			if a := adviceFor(why); a.Do == "Start again from the home page." && !strings.Contains(why, "does not fit") {
+				t.Fatalf("no text of its own for %q", why)
+			}
 		}
 	})
 	for _, why := range []string{"not run", "exchange 1: not started", "exchange 2: no response yet", "exchange 1: Q-1 not answered", "exchange 1: the answers are from before the response: confirm or correct them now that it has arrived", "exchange 1: Q-2 not answered",
@@ -73,6 +76,18 @@ func TestEveryReasonIsInPlainWords(t *testing.T) {
 	}
 	if a := adviceFor("exchange 2: the answers do not tell whether a second factor was asked for after the password. Correct them"); a.Action != finish || !strings.Contains(a.Do, "Correct the answers") {
 		t.Errorf("there is no need to repeat it: %+v", a)
+	}
+	const how = "whether the authenticator asked for a PIN, fingerprint or face"
+	for reason, want := range map[string]advice{
+		"exchange 1: Q-3 not answered: " + how:    {Action: finish, Do: "Answer the question"},
+		"exchange 1: nobody knows " + how + ": x": {Action: doAgain, Do: "complete the password too"},
+		"exchange 1: the authenticator was the only factor, without a PIN, fingerprint or face, and the scenario needs two": {Action: doAgain, Do: "this user cannot test Phishing-Resistant MFA"},
+		"exchange 1: Q-4 not answered: whether the pause was between the factors":                                           {Action: finish, Do: "Answer the question"},
+		"the pause was not between the factors: repeat the scenario, enter the password at once and wait after it":          {Action: doAgain, Do: "Enter the password at once and wait after it"},
+	} {
+		if a := adviceFor(reason); a.Action != want.Action || !strings.Contains(a.Do, want.Do) {
+			t.Errorf("%q: %+v", reason, a)
+		}
 	}
 	if a := adviceFor("something new"); a.Action == none || !strings.Contains(a.Why, "Something new") {
 		t.Errorf("an unknown reason is hidden: %+v", a)

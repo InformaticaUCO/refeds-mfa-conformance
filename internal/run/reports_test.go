@@ -504,3 +504,52 @@ func TestAnotherReportOpensWhileReading(t *testing.T) {
 		t.Errorf("%q %v", why, err)
 	}
 }
+
+// A report saved before Q-3 and Q-4 opens. What depends on them waits for the answer, and nothing has to be repeated.
+func TestReportFromBeforeTheNewQuestions(t *testing.T) {
+	idp, dir := newIdP(), t.TempDir()
+	idp.Passwordless = true
+	rs := reports(t, dir, minute, idp, entity, acs)
+	r, err := rs.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := func(_ int, a *suite.Answers) { a.Verification, a.Pause = "", "" }
+	drive(t, r, idp, "S-08", tester{do: alone.do, answer: old})
+	idp.FreshBrowser()
+	drive(t, r, idp, "S-09", tester{answer: old})
+	drive(t, r, newIdP(), "S-04", tester{answer: old})
+	b, err := os.ReadFile(filepath.Join(dir, r.ID()+".json"))
+	if err != nil || strings.Contains(string(b), "user_verification") || strings.Contains(string(b), `"pause"`) {
+		t.Fatalf("not an old file: %v", err)
+	}
+
+	rs = reports(t, dir, minute, idp, entity, acs)
+	if r, err = rs.Continue(r.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if n := only(t, rs).Done; n != 1 {
+		t.Errorf("%d done, but two have a question left", n)
+	}
+	for id, tt := range map[string]struct {
+		why, entry string
+		answer     suite.Answers
+	}{
+		"S-08": {"Q-3 not answered", "R-4.2.2.2-a", suite.Answers{Asked: alone.do[0], Completed: alone.do[0], Verification: suite.Verified}},
+		"S-09": {"Q-4 not answered", "R-4.2.4-a", suite.Answers{Asked: []suite.Factor{suite.Password, suite.SecondFactor}, Completed: []suite.Factor{suite.Password, suite.SecondFactor}, Pause: suite.PauseBetween}},
+	} {
+		s := scenario(r.Report(), id)
+		if o, ok := outcomes(s)[tt.entry]; ok || !strings.Contains(strings.Join(s.NotJudged, " "), tt.why) {
+			t.Errorf("%s: %s %q", id, o, s.NotJudged)
+		}
+		if err := r.Answer(s.Exchanges[0].ID, tt.answer); err != nil {
+			t.Fatal(err)
+		}
+		if s = scenario(r.Report(), id); outcomes(s)[tt.entry] != suite.Met || len(s.NotJudged) > 0 {
+			t.Errorf("%s, answered: %+v", id, s)
+		}
+	}
+	if n := only(t, rs).Done; n != 3 {
+		t.Errorf("%d done", n)
+	}
+}
