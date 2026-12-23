@@ -27,19 +27,22 @@ type Result struct {
 	Pending  []string // why something was not judged
 }
 
-// Judge applies the common checks and the answer rules to every exchange, and then the checks of the scenario. A
+// judgeCase applies the common checks and the answer rules to every exchange, and then the checks of the scenario. A
 // failure counts wherever it is found, but only the entries the scenario covers can be met.
-func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
+func (s *Scenario) judgeCase(c Settings, exchanges []*Exchange, verified []bool, distinct bool) *judge {
 	j := &judge{sc: s, cfg: c}
 	ready, known := true, true // known: the strength performed in the session follows from the answers
-	var done []Factor
-	for i, given := range exchanges[:min(len(exchanges), len(s.Steps))] {
+	done := session{distinct: distinct}
+	for i, given := range exchanges {
 		x := newExchange(given)
+		x.verified = verified[i]
 		earlier := done
 		if x.Answers != nil {
-			done = slices.Concat(done, x.Answers.Completed)
+			done = done.and(x)
 		}
-		x.performed = performed(done)
+		x.session = done
+		x.performed = done.strength()
+		j.n = i
 		if why := x.unready(); why != "" {
 			ready, known = false, false
 			j.pend(fmt.Sprintf("exchange %d: %s", i+1, why))
@@ -68,11 +71,11 @@ func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 	if ready {
 		s.judge(j)
 	}
-	return j.res
+	return j
 }
 
 // notFollowed says why the answers do not tell the strength performed, if they do not.
-func (x *exchange) notFollowed(s *Scenario, i int, earlier []Factor) string {
+func (x *exchange) notFollowed(s *Scenario, i int, earlier session) string {
 	if x.Restarted && !x.askedAgain(earlier) {
 		return "it was restarted, and the IdP did not ask again for every factor, so what was completed in the lost login may still count: " + s.again()
 	}
@@ -83,15 +86,22 @@ func (x *exchange) notFollowed(s *Scenario, i int, earlier []Factor) string {
 		return "only a second factor was completed, without a password: either there was a session already, or that authenticator does both factors. " +
 			"To tell, " + s.again() + "; if the IdP still asks for no password, use a user with two separate factors"
 	}
+	if s.ID == "S-19" && x.session.touchOnly() && x.isSuccess() && x.has(PHRID) {
+		return "it cannot be told if the remembered device stands for the other factor: start the scenario again, with a remembered device and no session, and complete the password too"
+	}
+	if i == 0 && x.session.touchOnly() && !x.asked(Password) && x.isSuccess() && x.sessionBefore() {
+		return "AuthnInstant is from before the exchange, so there may have been a session with a password: " + s.again()
+	}
 	if _, sure := x.Answers.AskedBeyond(SecondFactor, PHRFactor); s.ID == "S-18" && i == 1 && !sure {
 		return "the answers do not tell whether a second factor was asked for after the password. Correct them: " +
 			"if it was, take away the choice; if all were alternatives to the password, leave only one of them as asked for"
 	}
 	// A factor of the session that the IdP asked for again and did not get no longer counts for sure.
-	sure := slices.DeleteFunc(slices.Clone(earlier), func(f Factor) bool { return x.asked(f) })
-	least := performed(slices.Concat(sure, x.Answers.Completed))
-	if least != x.performed && x.reached() {
-		return "the tester was asked again for a factor of the session and did not complete it"
+	if x.reached() && earlier.without(x).and(x).strength() != x.performed {
+		if slices.ContainsFunc(x.Answers.Asked, func(f Factor) bool { return earlier.has(f) && !slices.Contains(x.Answers.Completed, f) }) {
+			return "the tester was asked again for a factor of the session and did not complete it"
+		}
+		return "the authenticator asked for a PIN, fingerprint or face earlier in the session, but it was used without it this time: " + s.again()
 	}
 	return ""
 }
@@ -107,10 +117,12 @@ func (x *exchange) answers(id string) bool {
 }
 
 // askedAgain says that nothing completed in a lost login can change the result: the IdP asked anew for all that the session lacked.
-func (x *exchange) askedAgain(earlier []Factor) bool {
-	has := func(f Factor) bool { return x.asked(f) || slices.Contains(earlier, f) }
+func (x *exchange) askedAgain(earlier session) bool {
+	has := func(f Factor) bool { return x.asked(f) || earlier.has(f) }
 	switch {
-	case x.askedNothing(), len(earlier) == 0 && !x.asked(Password):
+	case x.askedNothing(), len(earlier.done) == 0 && !x.asked(Password):
+		return false
+	case !has(Password) && !earlier.and(x).verified, earlier.and(x).touchOnly() && !x.asked(SecondFactor): // either may be the other factor
 		return false
 	case x.Request == PHR:
 		return has(PHRFactor)
@@ -130,25 +142,15 @@ func (s *Scenario) again() string {
 
 // partlyForced says that a forced authentication ended in an error without all the factors of the strength requested.
 func (x *exchange) partlyForced() bool {
-	return x.ForceAuthn && x.isError() && x.reached() && !x.Request.reachedBy(performed(x.Answers.Completed))
-}
-
-func performed(done []Factor) strength {
-	switch {
-	case slices.Contains(done, PHRFactor):
-		return phishingResistant
-	case slices.Contains(done, SecondFactor) && slices.Contains(done, Password):
-		return generalMFA
-	case len(done) > 0:
-		return single
-	}
-	return noFactor
+	return x.ForceAuthn && x.isError() && x.reached() && !x.Request.reachedBy(session{distinct: x.session.distinct}.and(x).strength())
 }
 
 // exchange is an Exchange ready to judge.
 type exchange struct {
 	*Exchange
-	performed strength // by this exchange and the earlier ones of the session
+	verified  bool     // the authenticator asked for a PIN, fingerprint or face
+	session   session  // with this exchange
+	performed strength // in the session
 	known     bool     // performed is certain
 	refused   string   // why the message before giving up was refused
 }
@@ -260,7 +262,9 @@ type judge struct {
 	cfg Settings
 	x   []*exchange
 	src *exchange // whose response the verdicts rest on; nil if they rest on what the tester says
+	n   int       // the exchange under way
 	res Result
+	of  []int // the exchange of each verdict
 }
 
 func (j *judge) note(format string, a ...any) {
@@ -272,6 +276,7 @@ func (j *judge) add(o Outcome, rule, reason string, entries []string) {
 	unsigned := j.src != nil && j.src.unsigned()
 	for _, e := range entries {
 		j.res.Verdicts = append(j.res.Verdicts, Verdict{Entry: e, Scenario: j.sc.ID, Outcome: o, Rule: rule, Reason: reason, Unsigned: unsigned})
+		j.of = append(j.of, j.n)
 	}
 }
 
@@ -446,8 +451,10 @@ func (j *judge) alone(x *exchange, rule, id, e string) {
 	}
 }
 
+const notPerformed = "the strength was not performed, but the answer is "
+
 func (j *judge) wantError(x *exchange, rule, e string) {
-	j.check(x.isError(), rule, "error returned", "the strength was not performed, but the answer is "+outline(x), e)
+	j.check(x.isError(), rule, "error returned", notPerformed+outline(x), e)
 }
 
 func outline(x *exchange) string {
@@ -467,8 +474,28 @@ func (j *judge) want(i int, ok func(strength) bool) bool {
 	if ok(j.x[i].performed) {
 		return true
 	}
-	j.pend(fmt.Sprintf("exchange %d: what the tester completed is not what the scenario needs", i+1))
+	if ok(phishingResistant) && j.x[i].session.touchOnly() {
+		j.pend(fmt.Sprintf("exchange %d: the authenticator was the only factor, without a PIN, fingerprint or face, and the scenario needs two", i+1))
+		return false
+	}
+	j.unfit(i)
 	return false
+}
+
+func (j *judge) unfit(i int) {
+	j.pend(fmt.Sprintf("exchange %d: what the tester completed is not what the scenario needs", i+1))
+}
+
+// wantPassword is want for the scenarios whose first factor has to be the password, because the other one is asked for later.
+func (j *judge) wantPassword() bool {
+	if !j.want(0, exactly(single)) {
+		return false
+	}
+	if j.x[0].session.has(PHRFactor) {
+		j.unfit(0)
+		return false
+	}
+	return true
 }
 
 func exactly(s strength) func(strength) bool { return func(p strength) bool { return p == s } }
@@ -573,14 +600,22 @@ func judgeS09(j *judge) {
 	if len(ts) == 0 || !j.clocksAgree(x) {
 		return
 	}
-	isLate := func(t time.Time) bool { return t.After(x.Received.Add(j.cfg.Tolerance - j.cfg.Wait())) }
-	t, ok := firstWrong(ts, func(t time.Time) bool { return !isLate(t) && !t.Before(x.Sent.Add(-j.cfg.Tolerance)) })
-	bad := "AuthnInstant " + stamp(t) + " is before the exchange, so it is not the time of the first factor"
-	if isLate(t) {
-		bad = "AuthnInstant " + stamp(t) + " is that of the second factor, unless the pause was before the password: " +
-			"if so, repeat the scenario, enter the password at once and wait after it"
+	// Wherever the pause was.
+	if t, ok := firstWrong(ts, func(t time.Time) bool { return !t.Before(x.Sent.Add(-j.cfg.Tolerance)) }); !ok {
+		j.time(false, "", "AuthnInstant "+stamp(t)+" is before the exchange, so it is not the time of the first factor", "R-4.2.4-a", "R-4.2.4.2-a")
+		return
 	}
-	j.time(ok, "AuthnInstant is the time of the first factor", bad, "R-4.2.4-a", "R-4.2.4.2-a")
+	switch x.Answers.Pause {
+	case PauseBetween:
+	case PauseElsewhere:
+		j.pend("the pause was not between the factors: repeat the scenario, enter the password at once and wait after it")
+		return
+	default:
+		j.pend("exchange 1: Q-4 not answered: whether the pause was between the factors")
+		return
+	}
+	t, ok := firstWrong(ts, func(t time.Time) bool { return !t.After(x.Received.Add(j.cfg.Tolerance - j.cfg.Wait())) })
+	j.time(ok, "AuthnInstant is the time of the first factor", "AuthnInstant "+stamp(t)+" is that of the second factor", "R-4.2.4-a", "R-4.2.4.2-a")
 }
 
 func judgeS10(j *judge) {
@@ -625,11 +660,8 @@ func (j *judge) which(t time.Time, x1, x2 *exchange) string {
 	return "AuthnInstant " + stamp(t) + " belongs to neither exchange"
 }
 
-func (j *judge) stepUp(first func(strength) bool) {
+func (j *judge) stepUp() {
 	x1, x2 := j.x[0], j.x[1]
-	if !j.want(0, first) {
-		return
-	}
 	j.src = nil
 	j.check(x2.asked(PHRFactor), j.sc.ID, "the phishing-resistant authenticator was asked for",
 		"the phishing-resistant authenticator was not asked for (A-7)", "R-4.2.3.1-a")
@@ -638,11 +670,21 @@ func (j *judge) stepUp(first func(strength) bool) {
 	}
 }
 
-func judgeS11(j *judge) { j.stepUp(exactly(single)) }
-func judgeS12(j *judge) { j.stepUp(exactly(generalMFA)) }
+func judgeS11(j *judge) {
+	if j.wantPassword() {
+		j.stepUp()
+	}
+}
+
+func judgeS12(j *judge) {
+	if j.want(0, exactly(generalMFA)) {
+		j.stepUp()
+	}
+}
+
 func judgeS13(j *judge) {
-	if j.want(1, below(phishingResistant)) {
-		j.stepUp(exactly(single))
+	if j.want(1, below(phishingResistant)) && j.wantPassword() {
+		j.stepUp()
 	}
 }
 
@@ -727,7 +769,7 @@ func judgeS17(j *judge) {
 
 func judgeS18(j *judge) {
 	x1, x2 := j.x[0], j.x[1]
-	if !j.want(0, exactly(single)) {
+	if !j.wantPassword() {
 		return
 	}
 	if asked, _ := x2.Answers.AskedBeyond(SecondFactor, PHRFactor); asked {

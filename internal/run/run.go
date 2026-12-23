@@ -273,7 +273,7 @@ func (r *Run) Receive(relayState, samlResponse string) (scenario, refusal string
 	return a.Scenario, o.Refusal, nil
 }
 
-// Answer records Q-1 and Q-2. It can be repeated. With a valid response, only answers without Q-2 are final.
+// Answer records the answers to the questions. It can be repeated. With a valid response, only answers without Q-2 are final.
 func (r *Run) Answer(id string, in suite.Answers) error {
 	for _, f := range slices.Concat(in.Asked, in.Completed) {
 		if !slices.Contains(suite.Factors, f) {
@@ -287,6 +287,12 @@ func (r *Run) Answer(id string, in suite.Answers) error {
 	}
 	if in.Choice && len(in.Asked) < 2 {
 		return fmt.Errorf("%w: a choice needs at least two factors asked for", ErrInput)
+	}
+	if v := in.Verification; v != "" && v != suite.Verified && v != suite.NotVerified && v != suite.VerificationUnknown {
+		return fmt.Errorf("%w: unknown user_verification %q", ErrInput, v)
+	}
+	if p := in.Pause; p != "" && p != suite.PauseBetween && p != suite.PauseElsewhere {
+		return fmt.Errorf("%w: unknown pause %q", ErrInput, p)
 	}
 	if in.Asked == nil {
 		return fmt.Errorf("%w: Q-1 is not answered", ErrInput)

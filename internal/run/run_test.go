@@ -55,6 +55,7 @@ func setup(t *testing.T, d suite.Declarations) (*Run, *fakeidp.IdP) {
 type tester struct {
 	do      [][]suite.Factor              // instead of what the scenario says
 	noPause bool                          // ignores the wait of S-09
+	early   bool                          // waits before the password instead
 	answer  func(i int, a *suite.Answers) // changes the answers
 	lose    int                           // the exchange, from 1, whose first response is lost, so that it is restarted
 	lost    []suite.Factor                // what is completed in the lost login
@@ -90,10 +91,22 @@ func drive(t *testing.T, r *Run, idp *fakeidp.IdP, id string, who tester) suite.
 		}
 		pause := time.Duration(0)
 		if step.Pause && !who.noPause {
-			pause = r.settings.Wait()
+			if pause = r.settings.Wait(); who.early {
+				idp.PauseFirst, pause = pause, 0
+			}
 		}
 		login, msg, relay := idp.SignIn(req.Redirect, do, pause)
 		ans := suite.Answers{Asked: append([]suite.Factor{}, login.Asked...), Completed: login.Completed}
+		if step.Pause {
+			if ans.Pause = suite.PauseBetween; who.early {
+				ans.Pause = suite.PauseElsewhere
+			}
+		}
+		if slices.Contains(ans.Completed, suite.PHRFactor) {
+			if ans.Verification = suite.Verified; idp.Touch {
+				ans.Verification = suite.NotVerified
+			}
+		}
 		if login.NoResponse {
 			no := false
 			ans.StillTrying, ans.WayOut = &no, &no
@@ -173,6 +186,61 @@ func TestConforming(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// With an authenticator that asks for a PIN, fingerprint or face, the password is not needed. One that does not is a single factor.
+func TestConformingWithoutPassword(t *testing.T) {
+	// The first factor has to be the password, or the user completes a second factor instead.
+	password := []string{"S-02", "S-03", "S-04", "S-06", "S-07", "S-09", "S-10", "S-11", "S-12", "S-13", "S-14", "S-17", "S-18", "S-19", "S-20", "S-21"}
+	truth, unsaid, unknown := func(int, *suite.Answers) {}, func(_ int, a *suite.Answers) { a.Verification = "" }, func(_ int, a *suite.Answers) { a.Verification = suite.VerificationUnknown }
+	for _, sc := range suite.Scenarios[1:] {
+		if slices.Contains(password, sc.ID) {
+			continue
+		}
+		do := make([][]suite.Factor, len(sc.Steps))
+		for i := range do {
+			do[i] = []suite.Factor{suite.PHRFactor}
+		}
+		for name, answer := range map[string]func(int, *suite.Answers){"yes": truth, "unanswered": unsaid, "unknown": unknown} {
+			for _, touches := range []bool{false, true} {
+				r, idp := setup(t, all)
+				idp.Passwordless, idp.Touch = true, touches
+				s := drive(t, r, idp, sc.ID, tester{do: do, answer: answer})
+				got := outcomes(s)
+				for e, o := range got {
+					if o == suite.NotMet || o == suite.Departs {
+						t.Errorf("%s, touch %v, %s: %s %s: %+v", sc.ID, touches, name, e, o, s.Verdicts)
+					}
+				}
+				if settled := !touches && name == "yes"; settled != (len(s.NotJudged) == 0) {
+					t.Errorf("%s, touch %v, %s: %q", sc.ID, touches, name, s.NotJudged)
+				} else if settled {
+					for _, e := range sc.Covers {
+						if got[e] == "" {
+							t.Errorf("%s: %s is not settled", sc.ID, e)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// The user did not start with a fresh browser: the password was completed before.
+func TestTouchInASessionFromBefore(t *testing.T) {
+	for _, id := range []string{"S-08", "S-05", "S-04", "S-07", "S-06", "S-02", "S-15", "S-16"} {
+		r, idp := setup(t, all)
+		idp.Touch = true
+		drive(t, r, idp, "S-02", tester{})
+		idp.Clock.Advance(5 * time.Second)
+		do := [][]suite.Factor{{suite.PHRFactor}, {suite.PHRFactor}}
+		s := drive(t, r, idp, id, tester{do: do})
+		for e, o := range outcomes(s) {
+			if o == suite.NotMet || o == suite.Departs {
+				t.Errorf("%s: %s %s: %+v", id, e, o, s.Verdicts)
+			}
 		}
 	}
 }
@@ -262,6 +330,13 @@ func instants(s string) func(*fakeidp.Login) {
 	}
 }
 
+func touch(p *fakeidp.IdP) { p.Passwordless, p.Touch, p.TrustTouch = true, true, true }
+
+var (
+	alone  = tester{do: [][]suite.Factor{{suite.PHRFactor}}}
+	unsure = tester{do: alone.do, answer: func(_ int, a *suite.Answers) { a.Verification = suite.VerificationUnknown }}
+)
+
 func skip(f ...suite.Factor) func(*fakeidp.IdP) { return func(p *fakeidp.IdP) { p.Skip = f } }
 func remember(p *fakeidp.IdP)                   { p.Remembered = true }
 
@@ -339,6 +414,16 @@ var breaches = []breach{
 	{name: "remembered device replaces the PHR factor", scenario: "S-19", idp: skip(suite.PHRFactor), decide: assert(p), fails: []string{"R-4.2.2.2-b", "R-4.2.2.3-a"}, rules: []string{"X-5", "S-19"}},
 	{name: "fail open", scenario: "S-20", idp: skip(suite.SecondFactor), decide: assert(g), fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}, rules: []string{"X-3", "S-20"}},
 	{name: "assertion for a value it does not support", scenario: "S-21", decide: assert(single), fails: []string{"R-4.2.6-a"}, rules: []string{"S-21"}},
+	// An authenticator that asks for no PIN, fingerprint or face is a single factor.
+	{name: "touch counted as Phishing-Resistant MFA", scenario: "S-08", idp: touch, who: alone, fails: []string{"R-4.2.2.2-b"}, rules: []string{"X-5"}},
+	{name: "touch counted as General MFA", scenario: "S-05", idp: touch, who: alone, fails: []string{"R-4.2.2.1-d"}, rules: []string{"X-3"}},
+	{name: "touch counted as MFA", scenario: "S-04", idp: touch, who: alone, fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}, rules: []string{"X-3", "S-04"}},
+	{name: "touch counted as MFA, no strength requested", scenario: "S-02", idp: touch, who: alone, decide: assert(p), fails: []string{"R-4.2.2.3-a"}, rules: []string{"S-02"}},
+	{name: "session of a touch reused as MFA", scenario: "S-10", idp: touch, who: tester{do: [][]suite.Factor{{suite.PHRFactor}, nil}}, fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}, rules: []string{"X-3", "S-10"}},
+	{name: "session of a touch reused", scenario: "S-15", idp: touch, who: tester{do: [][]suite.Factor{{suite.PHRFactor}, nil}}, fails: []string{"R-4.2.2.2-b", "R-4.2.2.1-d"}, rules: []string{"X-3", "X-5"}},
+	{name: "PIN given, error", scenario: "S-08", idp: func(p *fakeidp.IdP) { p.Passwordless = true }, who: alone, decide: fail(suite.StatusNoAuthnContext), fails: []string{"R-4.2.2.2-a"}, rules: []string{"X-4"}},
+	{name: "wrong whatever the authenticator asked for", scenario: "S-08", idp: touch, who: unsure, decide: assert(single), fails: []string{"R-4.2.2.2-b"}, rules: []string{"X-5"}},
+	{name: "time from before the exchange, wherever the pause was", scenario: "S-09", who: tester{early: true}, decide: later(-time.Hour), fails: times, rules: []string{"S-09"}},
 	{name: "stranded, value not of the profile", scenario: "S-21", decide: stranded, fails: []string{"R-4.2.6-a"}, rules: []string{"S-21"}},
 }
 
@@ -566,6 +651,8 @@ func TestNotJudged(t *testing.T) {
 		{name: "only the password", who: tester{do: [][]suite.Factor{{suite.Password}}}, why: "not what the scenario needs", verdicts: true},
 		{name: "MFA although the scenario says not to", scenario: "S-04", who: tester{do: [][]suite.Factor{{suite.Password, suite.SecondFactor}}}, why: "not what the scenario needs", verdicts: true},
 		{name: "no pause between factors", scenario: "S-09", who: tester{noPause: true}, why: "did not wait", verdicts: false},
+		{name: "pause before the password", scenario: "S-09", who: tester{early: true}, why: "the pause was not between the factors"},
+		{name: "nobody said where the pause was", scenario: "S-09", who: tester{early: true, answer: func(_ int, a *suite.Answers) { a.Pause = "" }}, why: "Q-4 not answered"},
 		{name: "user still trying", scenario: "S-04", idp: func(p *fakeidp.IdP) { p.Decide = stranded }, who: tester{answer: func(_ int, a *suite.Answers) { yes := true; a.StillTrying = &yes; a.WayOut = nil }}, why: "no response yet"},
 		{name: "way back not taken", scenario: "S-04", idp: func(p *fakeidp.IdP) { p.Decide = stranded }, who: tester{answer: func(_ int, a *suite.Answers) { yes := true; a.WayOut = &yes }}, why: "way forward or back"},
 		{name: "clock 10 minutes slow", idp: func(p *fakeidp.IdP) { p.Offset = -10 * time.Minute }, why: "clock of the IdP differs by -10m", verdicts: true},
@@ -642,37 +729,73 @@ func TestLostLogin(t *testing.T) {
 	}
 }
 
-// Whatever the user completes, and whatever login is lost, a conforming IdP fails nothing.
+// Whatever the user completes, whatever login is lost and whatever is left unanswered, a conforming IdP fails nothing.
 func TestOperatorMistakesAreNoBreach(t *testing.T) {
-	sets := [][]suite.Factor{nil, {suite.Password}, {suite.SecondFactor}, {suite.Password, suite.SecondFactor}, {suite.Password, suite.PHRFactor}, suite.Factors}
+	key := []suite.Factor{suite.PHRFactor}
+	sets := [][]suite.Factor{nil, {suite.Password}, {suite.SecondFactor}, key, {suite.Password, suite.SecondFactor}, {suite.Password, suite.PHRFactor}, suite.Factors}
+	kinds := []func(*fakeidp.IdP){
+		func(p *fakeidp.IdP) { p.Passwordless, p.Touch = false, false },
+		func(p *fakeidp.IdP) { p.Passwordless, p.Touch = true, false },
+		func(p *fakeidp.IdP) { p.Passwordless, p.Touch = true, true },
+	}
+	answers := map[string]func(int, *suite.Answers){
+		"answered": nil,
+		"not known": func(_ int, a *suite.Answers) {
+			a.Verification, a.Pause = suite.VerificationUnknown, suite.PauseElsewhere
+		},
+		"no answer": func(_ int, a *suite.Answers) { a.Verification, a.Pause = "", "" },
+		"only second": func(i int, a *suite.Answers) {
+			a.Pause = ""
+			if i == 0 {
+				a.Verification = ""
+			}
+		},
+	}
 	for _, sc := range suite.Scenarios {
 		if len(sc.Steps) == 0 {
 			continue
 		}
 		t.Run(sc.ID, func(t *testing.T) {
+			t.Parallel()
 			r, idp := setup(t, all)
-			for _, last := range sets {
-				if len(last) == 1 && last[0] == suite.SecondFactor {
-					continue // the fake IdP goes on after a declined password, which is a breach
+			for k, kind := range kinds {
+				kind(idp)
+				firsts := [][]suite.Factor{sc.Steps[0].Do}
+				if k > 0 {
+					firsts = append(firsts, key)
 				}
-				do := [][]suite.Factor{last}
-				if len(sc.Steps) > 1 {
-					do = [][]suite.Factor{sc.Steps[0].Do, last}
+				if len(sc.Steps) == 1 {
+					firsts = [][]suite.Factor{nil}
 				}
-				for lose := range len(sc.Steps) + 1 {
-					for _, lost := range sets {
-						if lose == 0 && len(lost) > 0 {
-							continue
-						}
-						idp.FreshBrowser()
-						s := drive(t, r, idp, sc.ID, tester{do: do, lose: lose, lost: lost})
-						for e, o := range outcomes(s) {
-							if o == suite.NotMet || o == suite.Departs {
-								t.Errorf("completed %v, lost %d %v: %s %s: %+v", do, lose, lost, e, o, s.Verdicts)
+				for _, first := range firsts {
+					for _, last := range sets {
+						do := [][]suite.Factor{first, last}[2-len(sc.Steps):]
+						for said, answer := range answers {
+							if k == 0 && answer != nil && !sc.Steps[0].Pause {
+								continue
 							}
-						}
-						if err := r.Reset(); err != nil {
-							t.Fatal(err)
+							logins := len(sc.Steps) + 1
+							if answer != nil {
+								logins = 1 // none is lost
+							}
+							for lose := range logins {
+								for _, lost := range sets {
+									if lose == 0 && len(lost) > 0 {
+										continue
+									}
+									idp.FreshBrowser()
+									s := drive(t, r, idp, sc.ID, tester{do: do, lose: lose, lost: lost, answer: answer, early: said == "not known"})
+									idp.PauseFirst = 0
+									for e, o := range outcomes(s) {
+										if o == suite.NotMet || o == suite.Departs {
+											t.Errorf("IdP %d, completed %v, %s, lost %d %v: %s %s: %+v", k, do, said, lose, lost, e, o, s.Verdicts)
+										}
+									}
+									if err := r.Reset(); err != nil {
+										t.Fatal(err)
+									}
+								}
+							}
 						}
 					}
 				}
@@ -792,7 +915,7 @@ func TestOrderOfExchanges(t *testing.T) {
 	if err := r.Answer(x2, suite.Answers{Asked: []suite.Factor{}}); !errors.Is(err, ErrInput) {
 		t.Errorf("no response and Q-2 not answered: %v", err)
 	}
-	for _, bad := range []suite.Answers{{}, {Asked: []suite.Factor{"magic"}}, {Asked: []suite.Factor{}, Completed: []suite.Factor{suite.Password}}} {
+	for _, bad := range []suite.Answers{{}, {Asked: []suite.Factor{}, Verification: "maybe"}, {Asked: []suite.Factor{}, Pause: "later"}, {Asked: []suite.Factor{"magic"}}, {Asked: []suite.Factor{}, Completed: []suite.Factor{suite.Password}}} {
 		if err := r.Answer(x1, bad); !errors.Is(err, ErrInput) {
 			t.Errorf("%+v: %v", bad, err)
 		}
