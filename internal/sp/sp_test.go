@@ -218,8 +218,9 @@ func unset(path, attr string) func(*etree.Element) {
 	return edit(path, func(e *etree.Element) { e.RemoveAttr(attr) })
 }
 
-func text(path, v string) func(*etree.Element) {
-	return edit(path, func(e *etree.Element) { e.SetText(v) })
+// foreign puts the name of another entity in the element.
+func foreign(path string) func(*etree.Element) {
+	return edit(path, func(e *etree.Element) { e.SetText(other) })
 }
 
 func remove(path string) func(*etree.Element) {
@@ -242,6 +243,7 @@ const (
 	success       = "success"
 	bare          = "bare" // Success without an assertion
 	failed        = "error"
+	other         = "https://other.example.org"
 )
 
 func answer(kind string) func(*fakeidp.Login) {
@@ -257,7 +259,6 @@ func answer(kind string) func(*fakeidp.Login) {
 
 // Each fault has its own reason, so that no other check, nor the library, can hide that one is missing.
 func TestRefusals(t *testing.T) {
-	const other = "https://other.example.org"
 	hour := func(d time.Duration) string { return fakeidp.Stamp(time.Now().Add(d)) }
 	for _, tt := range []struct {
 		name   string
@@ -268,14 +269,14 @@ func TestRefusals(t *testing.T) {
 	}{
 		{"destination", success, true, set(".", "Destination", other), "the Destination of the response is"},
 		{"destination of an error", failed, true, set(".", "Destination", other), "the Destination of the response is"},
-		{"issuer of the Response", success, true, text("./Issuer", other), "the response was issued by"},
-		{"issuer of an error", failed, true, text("./Issuer", other), "the response was issued by"},
+		{"issuer of the Response", success, true, foreign("./Issuer"), "the response was issued by"},
+		{"issuer of an error", failed, true, foreign("./Issuer"), "the response was issued by"},
 		{"another request", failed, true, set(".", "InResponseTo", "id-other"), "the response answers another request"},
 		{"version", failed, true, set(".", "Version", "1.1"), "SAML version"},
 
 		{"unsigned error, no issuer", failed, false, remove("./Issuer"), notIdentified},
 		{"unsigned error, no request", failed, false, unset(".", "InResponseTo"), notIdentified},
-		{"unsigned error, another issuer", failed, false, text("./Issuer", other), "the response was issued by"},
+		{"unsigned error, another issuer", failed, false, foreign("./Issuer"), "the response was issued by"},
 		{"unsigned error, another request", failed, false, set(".", "InResponseTo", "id-other"), "the response answers another request"},
 		{"unsigned error", failed, false, same, ""},
 		{"unsigned Success without an assertion, no issuer", bare, false, remove("./Issuer"), notIdentified},
@@ -294,14 +295,14 @@ func TestRefusals(t *testing.T) {
 		{"two second StatusCode", failed, true, twice("./Status/StatusCode/StatusCode", same), "StatusCode"},
 		{"two Issuer", failed, true, twice("./Issuer", same), "2 Issuer elements"},
 
-		{"issuer of the assertion", success, false, text("./Assertion/Issuer", other), "it was not issued by the IdP"},
+		{"issuer of the assertion", success, false, foreign("./Assertion/Issuer"), "it was not issued by the IdP"},
 		{"no Conditions", success, false, remove(".//Conditions"), "it has no Conditions"},
 		{"two Conditions", success, false, twice(".//Conditions", same), "2 Conditions elements"},
 		{"two Subject", success, false, twice(".//Subject", same), "2 Subject elements"},
 		{"not valid yet", success, false, set(".//Conditions", "NotBefore", hour(time.Hour)), "it is not valid yet"},
 		{"expired", success, false, set(".//Conditions", "NotOnOrAfter", hour(-time.Hour)), "it has expired"},
 		{"no audience", success, false, remove(".//AudienceRestriction"), "it has no AudienceRestriction"},
-		{"another audience", success, false, text(".//Audience", other), "its audience is not this SP"},
+		{"another audience", success, false, foreign(".//Audience"), "its audience is not this SP"},
 		{"confirmation for another SP", success, false, set(".//SubjectConfirmationData", "Recipient", other), "no bearer SubjectConfirmation"},
 		{"confirmation for another request", success, false, set(".//SubjectConfirmationData", "InResponseTo", "id-other"), "no bearer SubjectConfirmation"},
 		{"confirmation expired", success, false, set(".//SubjectConfirmationData", "NotOnOrAfter", hour(-time.Hour)), "no bearer SubjectConfirmation"},
@@ -562,15 +563,15 @@ func TestSignatureAttacks(t *testing.T) {
 		})
 	}
 	s, idp := setup(t, nil)
-	other, _ := setup(t, func(o *Options) {
+	stranger, _ := setup(t, func(o *Options) {
 		_, c := fakeidp.Pair("other")
 		o.IdP.IDPSSODescriptors[0].KeyDescriptors[0].KeyInfo.X509Data.X509Certificates[0].Data = base64.StdEncoding.EncodeToString(c.Raw)
 	})
-	if o := read(t, other, idp); o.Refusal == "" {
+	if o := read(t, stranger, idp); o.Refusal == "" {
 		t.Error("signature with a key that is not in the metadata accepted")
 	}
 	// Key rollover: the right key among several.
-	s.certs = append(append(s.certs[:0:0], other.certs...), s.certs...)
+	s.certs = append(append(s.certs[:0:0], stranger.certs...), s.certs...)
 	if o := read(t, s, idp); o.Refusal != "" {
 		t.Errorf("second key of the metadata: %s", o.Refusal)
 	}

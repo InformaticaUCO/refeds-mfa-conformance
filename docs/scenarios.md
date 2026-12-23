@@ -30,6 +30,9 @@ those of [requirements.md](requirements.md).
 the instruction, the precondition did not hold, or the response was refused for a SAML fault such as an invalid
 signature. The report shows the reason and never counts it as met.
 
+If the first exchange of a scenario brings an assertion although the IdP asked for nothing, there was a session already:
+the precondition did not hold, and only the common checks apply.
+
 An entry with results from several scenarios takes the first of: not met, departs, permissive reading, met, recorded.
 The report lists every scenario behind it.
 
@@ -55,6 +58,9 @@ G and P may be the same user. After each exchange, the tester or the script answ
 
 The suite works out the strength performed from Q-1 and the earlier exchanges of the same session. A timeout never
 decides anything: it only prompts Q-2 (A-9).
+
+A factor of an earlier exchange stops counting if the IdP asks for it again and the tester does not complete it. If the
+strength depends on it, the exchange is not judged: only the common checks other than C-5 and C-6 apply.
 
 ## Not applicable
 
@@ -123,6 +129,8 @@ On every response, over every `<AuthnStatement>` of every assertion. *Identifier
 - C-1 and C-2 give *met* only when the response has an identifier. C-3 never does: *met* comes from the checks of time in
   the scenarios.
 - C-5 gives the same result to both entries, because the SP cannot tell the causes apart (A-19).
+- C-2 accepts a time with an offset or without a time zone. SAML asks for UTC, but the profile says nothing about it, so
+  the report only notes it.
 - C-5 and C-6 do not apply if the tester did complete the requested strength: the cause of the error is then unknown.
 
 ## Answer rules
@@ -149,6 +157,12 @@ Used by the scenarios as “X-n”. *Performed* comes from Q-1 and the session.
 
 An error is a response with a status other than `Success`. If it also carries an assertion, it still counts as an error,
 the assertion is recorded and C-1 to C-3 apply to it.
+
+With `ForceAuthn`, an error after the IdP asked for only some of the factors of the requested strength is not judged by
+X-1 or X-4: that strength needs all of them again (A-5).
+
+An unsigned response with an error, or without an assertion, is judged only if it names the IdP as its issuer and the
+request it answers. The report marks the verdicts that rest on it, because nothing proves that the IdP sent it.
 
 If the user is still trying, there is nothing to judge yet. If the performed strength is not the one the scenario needs,
 the rule for the strength performed applies and the rest of the scenario is not judged.
@@ -177,7 +191,7 @@ the rule for the strength performed applies and the rest of the scenario is not 
 - **Checks**:
   - No identifier: R-4.2.2.3-a met. Any other value conforms (A-12)
   - An identifier: R-4.2.2.3-a not met
-  - The IdP insists on a second factor: not judged
+  - The IdP insists on a second factor, that is, it asks for one and gives no assertion without it: not judged
 
 ### S-03 General MFA
 
@@ -281,6 +295,7 @@ the rule for the strength performed applies and the rest of the scenario is not 
 - **Checks** on the second response:
   - X-5
   - The authenticator was asked for: R-4.2.3.1-a met, by the reference to §4.2.2.2 (A-7). It was not: not met
+  - The tester completed it instead of cancelling: X-4, and the rest is not judged
 
 ### S-14 Reuse of a General MFA session
 

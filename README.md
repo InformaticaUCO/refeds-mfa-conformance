@@ -54,6 +54,8 @@ cp config.example.json config.json   # and edit it
    user. Each scenario says what to do there and gives the address to open.
 3. After each exchange, answer what the IdP asked for. The suite cannot see it, and without
    the answer nothing is judged.
+   If a response is refused, the exchange goes on waiting for a valid one. Each exchange sends
+   its request only once: if the login is lost, restart the exchange in the page of the scenario.
 4. Stop the suite with Ctrl+C. It writes `report.html` and `report.json` in `report_dir`.
 
 The run is kept only in memory: stopping the suite ends it.
@@ -86,7 +88,8 @@ The declarations decide which scenarios are available and which requirements are
 
 > **Do not expose the suite to the internet.** It has no access control, and its pages and
 > reports hold whatever the IdP says about the test users. The IdP never connects to it: only
-> the browser does, so `localhost` is enough.
+> the browser does, so `localhost` is enough. The suite refuses to listen on any other address
+> without `-allow-remote`.
 
 ## Read the report
 
@@ -104,8 +107,9 @@ The declarations decide which scenarios are available and which requirements are
 If several scenarios settle a requirement, the worst result counts. If a scenario is repeated,
 only the last attempt counts, and the report says how many there were.
 
-An error that is not signed is judged, but the report says so: nothing proves that the IdP
-sent it.
+Many IdPs do not sign their errors. An unsigned one is judged if it names the IdP and the request
+it answers, and the report marks its verdicts with “unsigned message”: nothing proves that the
+IdP sent it.
 
 The exit code is 1 if something is not met, 2 if the suite could not run and 0 otherwise, even
 if there are requirements not judged. The JSON report has the same in `has_not_met` and
@@ -120,8 +124,9 @@ of its IdP with its own browser automation.
 |---|---|
 | `GET /api/scenarios` | List the scenarios, with the declarations each one lacks |
 | `POST /api/scenarios/{id}/attempts` | Start a scenario. Returns its exchanges |
-| `GET /api/exchanges/{id}` | State: `not started`, `waiting`, `received`, `refused` or `abandoned` |
+| `GET /api/exchanges/{id}` | State: `not started`, `waiting`, `received`, `refused` (still waiting for a valid response) or `abandoned` |
 | `POST /api/exchanges/{id}/answers` | Answer the questions |
+| `POST /api/exchanges/{id}/restart` | Forget the request of an exchange that is still waiting |
 | `GET /api/report` | The report so far |
 
 For each exchange, in order:
@@ -151,7 +156,8 @@ docker build -t refeds-mfa-conformance .
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8080:8080 -v "$PWD/data:/data" refeds-mfa-conformance
 ```
 
-`data/` holds `config.json`, with `listen` set to `0.0.0.0:8080`.
+`data/` holds `config.json`, with `listen` set to `0.0.0.0:8080`. The image runs with
+`-allow-remote`, so publish the port only on `127.0.0.1`.
 
 ## Development
 
@@ -163,6 +169,8 @@ go vet ./... && go test -race ./... && golangci-lint run
   in scope has no scenario.
 - `internal/fakeidp` is an IdP for the tests that breaches the profile on demand. A test fails if
   some check has no breach that proves it works.
+- The signature is checked against the keys of the metadata, so a renewed certificate of the same
+  key is accepted.
 - Signatures are always checked. The suite reads what they cover instead of what the SAML
   library returns, because the library [hides part of it](docs/library-check.md).
 
