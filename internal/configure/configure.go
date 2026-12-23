@@ -232,6 +232,9 @@ func (c *Configuration) source(ctx context.Context, now run.Setup, e Edit) (s so
 		}
 	case e.Metadata != nil:
 		s.address = strings.TrimSpace(*e.Metadata)
+		if now.Source != "" && s.address == redact(now.Source) { // as shown, without its password
+			s.address = now.Source
+		}
 		s.raw, err = config.Fetch(ctx, s.address)
 	case now.SP.IdP() == "":
 		return s, Metadata, errors.New("missing: give an address or a file")

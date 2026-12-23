@@ -1,0 +1,30 @@
+/* Only for the configuration page. */
+h1 { margin-bottom: var(--s2); }
+.lead { color: var(--muted); margin-top: 0; }
+.step { margin: var(--s6) 0; padding: 0; border: 0; min-width: 0; }
+.step > legend, .step > h2 { padding: 0; margin: 0 0 var(--s2); font-size: 1.25rem; font-weight: 700; line-height: 1.25; }
+.step h3 { font-size: 1rem; margin: var(--s4) 0 var(--s2); }
+.step p { max-width: 65ch; margin: var(--s2) 0; }
+.editable { margin: 0; padding: 0; border: 0; min-width: 0; }
+.field { margin: var(--s4) 0; }
+.field > label { display: block; font-weight: 600; }
+.field input[type=text], .field input[type=url], .field select { width: 100%; max-width: 40rem; }
+.field input[type=file] { max-width: 100%; }
+.field .short[type=text] { width: 8rem; }
+input[type=text], input[type=url], input[type=file], select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--muted); border-radius: var(--radius); padding: .4rem .6rem; }
+input[type=file] { border-style: dashed; }
+[aria-invalid=true] { border-color: var(--not-met) !important; box-shadow: 0 0 0 1px var(--not-met); }
+.hint { display: block; color: var(--muted); font-size: .9375rem; }
+.error { display: block; margin: var(--s1) 0; color: var(--not-met); font-weight: 600; overflow-wrap: anywhere; }
+.check { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--s2); align-items: baseline; margin: var(--s3) 0; }
+.check .hint { grid-column: 2; }
+.check .id { color: var(--muted); font-family: var(--mono); font-size: .8125rem; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--s1) var(--s4); margin: var(--s3) 0; }
+.facts dt { font-weight: 600; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.primary { padding: .5rem 1.25rem; font-weight: 600; color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.primary:hover:enabled { background: var(--accent); text-decoration: underline; }
+.good { border-color: var(--met); background: var(--met-bg); }
+fieldset:disabled { color: inherit; }
+details summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 40rem) { .facts { grid-template-columns: 1fr; } .facts dd { margin-bottom: var(--s2); } }

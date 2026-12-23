@@ -20,6 +20,8 @@ import (
 	"github.com/crewjam/saml"
 	"github.com/crewjam/saml/samlsp"
 
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/config"
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/configure"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/fakeidp"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/run"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/sp"
@@ -62,9 +64,13 @@ func setupWith(t *testing.T, sign bool) *client {
 	d := suite.Declarations{General: true, PHR: true, RememberDevice: true, UserG: true, UserP: true, UserPGeneral: true}
 	c := &client{t: t}
 	dir := filepath.Join(t.TempDir(), "runs")
+	file, err := config.Default(filepath.Join(filepath.Dir(dir), "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	reboot := func() {
 		rs := run.NewReports(dir, run.Setup{Settings: suite.Settings{Declarations: d, Tolerance: time.Minute}, SP: s}, clock.Now)
-		h = New(rs, s, base, base.Host, func(rep *suite.Report) ([]string, error) {
+		h = New(rs, configure.New(file, rs, false), base, base.Host, func(rep *suite.Report) ([]string, error) {
 			c.saved = append(c.saved, rep)
 			return []string{"/dir/report.html", "/dir/report.json"}, c.saveErr
 		})

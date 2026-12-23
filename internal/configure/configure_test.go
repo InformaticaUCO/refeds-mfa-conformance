@@ -298,6 +298,7 @@ func TestViewHidesSecrets(t *testing.T) {
 	if err != nil || strings.Contains(string(b), "hunter2") || strings.Contains(string(b), "PRIVATE") {
 		t.Errorf("%v %s", err, b)
 	}
+	apply(t, c, Edit{Metadata: ptr(c.View().Metadata)})
 	if s, _ := rs.Setup(); !strings.Contains(s.Source, "hunter2") {
 		t.Error("the address lost its password")
 	}

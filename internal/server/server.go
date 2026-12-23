@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/configure"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/run"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/sp"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
@@ -52,16 +53,17 @@ type Save func(*suite.Report) ([]string, error)
 
 type server struct {
 	reports *run.Reports
-	sp      *sp.SP
+	config  *configure.Configuration
 	base    *url.URL
+	upload  keptUpload
 
 	saving sync.Mutex
 	save   Save
 }
 
 // New returns the handler of the suite.
-func New(rs *run.Reports, s *sp.SP, base *url.URL, listen string, save Save) http.Handler {
-	h := &server{reports: rs, sp: s, base: base, save: save}
+func New(rs *run.Reports, c *configure.Configuration, base *url.URL, listen string, save Save) http.Handler {
+	h := &server{reports: rs, config: c, base: base, save: save}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /saml/metadata", h.metadata)
 	mux.HandleFunc("GET /start/{id}", h.start)
@@ -74,6 +76,7 @@ func New(rs *run.Reports, s *sp.SP, base *url.URL, listen string, save Save) htt
 	mux.HandleFunc("POST /exchanges/{id}/answers", h.answerForm)
 	mux.HandleFunc("POST /exchanges/{id}/restart", h.restartForm)
 	mux.HandleFunc("GET /report", h.report)
+	h.configurationRoutes(mux)
 
 	mux.HandleFunc("GET /api/reports", h.apiReports)
 	mux.HandleFunc("POST /api/reports", h.apiNewReport)
@@ -113,7 +116,7 @@ func (h *server) guard(next http.Handler, listen string) http.Handler {
 }
 
 func (h *server) metadata(w http.ResponseWriter, _ *http.Request) {
-	b, err := h.sp.Metadata()
+	b, err := h.config.SPMetadata()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -128,12 +131,11 @@ func (h *server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	open, err := h.reports.Of(id)
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
-	req, err := open.Begin(id)
+	var req *sp.Request
+	err := h.reports.With(id, func(open *run.Run) (err error) {
+		req, err = open.Begin(id)
+		return err
+	})
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -175,11 +177,11 @@ func (h *server) acs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *server) receive(relayState, response string) (scenario, refusal string, err error) {
-	open, err := h.reports.Of(relayState)
-	if err != nil {
-		return "", "", err
-	}
-	return open.Receive(relayState, response)
+	err = h.reports.With(relayState, func(open *run.Run) (err error) {
+		scenario, refusal, err = open.Receive(relayState, response)
+		return err
+	})
+	return scenario, refusal, err
 }
 
 func status(err error) int {
@@ -191,6 +193,8 @@ func status(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, run.ErrState), errors.Is(err, run.ErrClosed):
 		return http.StatusConflict
+	case errors.Is(err, configure.ErrReadOnly):
+		return http.StatusForbidden
 	case errors.Is(err, run.ErrInput):
 		return http.StatusBadRequest
 	}
@@ -223,18 +227,27 @@ func (h *server) message(w http.ResponseWriter, code int, title, text, scenario 
 	render(w, code, "message.html", map[string]string{"Title": title, "Text": text, "Scenario": scenario})
 }
 
-func (h *server) index(w http.ResponseWriter, _ *http.Request) {
+func (h *server) index(w http.ResponseWriter, r *http.Request) {
 	saved, err := h.reports.List()
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
 	current, open := h.reports.Current()
+	if !open && len(saved) == 0 && !h.config.View().Ready {
+		http.Redirect(w, r, "/configuration", http.StatusSeeOther)
+		return
+	}
 	render(w, http.StatusOK, "index.html", map[string]any{"Saved": saved, "Open": open, "ID": current.ID(), "Report": current.Report()})
 }
 
 func (h *server) newReport(w http.ResponseWriter, r *http.Request) {
-	if _, err := h.reports.New(); err != nil {
+	_, err := h.reports.New()
+	if errors.Is(err, run.ErrNoIdP) {
+		http.Redirect(w, r, "/configuration", http.StatusSeeOther)
+		return
+	}
+	if err != nil {
 		h.fail(w, err)
 		return
 	}
@@ -354,19 +367,11 @@ func (h *server) newAttempt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *server) answer(id string, a suite.Answers) error {
-	open, err := h.reports.Of(id)
-	if err != nil {
-		return err
-	}
-	return open.Answer(id, a)
+	return h.reports.With(id, func(open *run.Run) error { return open.Answer(id, a) })
 }
 
 func (h *server) restart(id string) error {
-	open, err := h.reports.Of(id)
-	if err != nil {
-		return err
-	}
-	return open.Restart(id)
+	return h.reports.With(id, func(open *run.Run) error { return open.Restart(id) })
 }
 
 func (h *server) answerForm(w http.ResponseWriter, r *http.Request) {

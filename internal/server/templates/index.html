@@ -1,6 +1,6 @@
 {{template "head" "Scenarios"}}
 <h1>{{if .Open}}Scenarios{{else}}Reports{{end}}</h1>
-<p>IdP under test: <code>{{.Report.IdP}}</code>. SP metadata: <a href="/saml/metadata">/saml/metadata</a>.{{if .Open}} <a href="/report">Report</a> (<a href="/api/report">JSON</a>).{{end}}</p>
+<p>IdP under test: <code>{{.Report.IdP}}</code>. SP metadata: <a href="/saml/metadata">/saml/metadata</a>. <a href="/configuration">Configuration</a>.{{if .Open}} <a href="/report">Report</a> (<a href="/api/report">JSON</a>).{{end}}</p>
 {{if .Open}}<p class="box">Use this page in one browser and sign in at the IdP in another, or in a private window. Close all the private windows before each scenario, so that it starts with no session.</p>
 {{template "summary" .Report}}
 <table>
