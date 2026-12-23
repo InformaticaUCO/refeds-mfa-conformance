@@ -1,6 +1,7 @@
 # Requirements of the REFEDS MFA Profile v2.0
 
-Every obligation in sections 3 and 4 of the profile, taken only from the copy in
+The obligations in sections 3 and 4 of the profile, and the declarative sentences that define or complete them,
+taken only from the copy in
 [`spec/REFEDS-mfa-profile-2.0.md`](../spec/REFEDS-mfa-profile-2.0.md). Sections 1 and 2 and the appendices are
 informative and create no requirement. The decisions under [Ambiguities](#ambiguities) also draw on the
 REFEDS practitioner’s guide, which is informative and not in this repository. Quotes are © REFEDS,
@@ -18,6 +19,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 - **Identifier**: section plus a letter. A clause with several obligations has several entries.
 - **Level**: the RFC 2119 keyword, or *Declarative* for a normative sentence without one. A decision can change it; the entry says so.
+- **Effective level**: only in declarative entries. The entry or decision that governs it, and so whether a failure is a breach or a deviation.
 - **Binds**: IdP, SP, both or deployer. “IdP” includes the OP and “SP” the RP, as in the profile.
 - **Quote**: literal; “[…]” marks omitted text.
 - **Observable**: whether an SP can see it in the SAML exchange, once the precondition holds.
@@ -30,6 +32,8 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 ## Summary
 
+Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#keyword-check) counts the keywords of the text.
+
 | Level | Entries | In | Manual check | Out |
 |---|---|---|---|---|
 | MUST | 23 | 12 | 5 | 6 |
@@ -37,14 +41,14 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 | SHOULD | 16 | 6 | 4 | 6 |
 | SHOULD NOT | 1 | 1 | 0 | 0 |
 | MAY | 2 | 1 | 1 | 0 |
-| Declarative | 16 | 7 | 6 | 3 |
-| **Total** | 60 | 28 | 17 | 15 |
+| Declarative | 15 | 7 | 5 | 3 |
+| **Total** | 59 | 28 | 16 | 15 |
 
 | Observable | Entries | In | Manual check | Out |
 |---|---|---|---|---|
 | Yes | 21 | 17 | 0 | 4 |
 | Partly | 12 | 11 | 0 | 1 |
-| No | 27 | 0 | 17 | 10 |
+| No | 26 | 0 | 16 | 10 |
 
 ## Section 3: definitions
 
@@ -52,7 +56,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-3.1-a
 
-> The authentication of the user’s current session MUST use a combination of at least two of the four distinct types of factors: […] Something the user has […] Something the user knows […] Something the user is […] Something the user does
+> The authentication of the user’s current session MUST use a combination of at least two of the four distinct types of factors: Something the user has […] Something the user knows […] Something the user is […] Something the user does […]
 
 - **Section**: 3.1
 - **Level**: MUST
@@ -73,13 +77,13 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Binds**: IdP
 - **Observable**: No. Enrolment happens inside the IdP.
 - **Precondition**: None: not observable.
-- **Scope**: Manual check
+- **Scope**: Manual check: record only. It cannot fail
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-17](#a-17)
 
 #### R-3.2-b
 
-> Subsequently, the factors used MUST be independent
+> Subsequently, the factors used MUST be independent […]
 
 - **Section**: 3.2
 - **Level**: MUST
@@ -91,7 +95,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-3.2-c
 
-> the factors used MUST be independent; this includes processes to recover, replace, or add authentication factors.
+> […] the factors used MUST be independent; this includes processes to recover, replace, or add authentication factors.
 
 - **Section**: 3.2
 - **Level**: MUST
@@ -115,19 +119,6 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-17](#a-17)
 
-#### R-3.2-e
-
-> Independence means that access to one factor does not by itself grant access to or allow the replacement of the other factor.
-
-- **Section**: 3.2
-- **Level**: Declarative (illustrates R-3.2-b and R-3.2-c and adds no requirement; decision on [A-18](#a-18))
-- **Binds**: IdP
-- **Observable**: No. Same reason as R-3.2-b and R-3.2-c.
-- **Precondition**: None: not observable.
-- **Scope**: Manual check
-- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-18](#a-18)
-
 ### §3.4 General MFA
 
 #### R-3.4-a
@@ -140,6 +131,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. The SP sees the claim (R-4.1-a), not whether the event qualifies.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Effective level**: definition. Its conditions are MUST: R-3.1-a, R-3.2-b to R-3.2-d and R-4.2.4.1-a (A-16).
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-16](#a-16)
 
@@ -147,7 +139,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-3.5-a
 
-> A phishing-resistant authentication factor: […] MUST ensure that only the legitimate user, interacting directly with their intended Trusted Verifier, can complete authentication, even if an attacker attempts to redirect the user to a spoofed verifier.
+> A phishing-resistant authentication factor: MUST ensure that only the legitimate user, interacting directly with their intended Trusted Verifier, can complete authentication, even if an attacker attempts to redirect the user to a spoofed verifier.
 
 - **Section**: 3.5
 - **Level**: MUST
@@ -179,6 +171,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. The SP sees the claim (R-4.1-c), not whether the event qualifies.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Effective level**: definition. Its conditions are MUST or MUST NOT: those of R-3.4-a, plus R-3.5-a and R-3.5-b.
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-16](#a-16)
 
@@ -188,7 +181,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.1-a
 
-> the following identifiers are used. […] To signal General MFA: […] Identifier: https://refeds.org/profile/mfa
+> […] the following identifiers are used. To signal General MFA: Identifier: https://refeds.org/profile/mfa
 
 - **Section**: 4.1
 - **Level**: Declarative
@@ -196,6 +189,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion, as the exact identifier; in the request, in the same element of `<RequestedAuthnContext>`.
 - **Precondition**: The IdP signals General MFA in an assertion. When it has to is set by §4.2.2.
 - **Scope**: In
+- **Effective level**: MUST in assertions, by R-4.3-c: a failure is a breach. In requests, SHOULD, by R-4.3-b.
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-12](#a-12), [A-20](#a-20)
 
@@ -209,12 +203,13 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. The identifier is visible, but a true and a false claim look the same.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Effective level**: binding, by A-18: a failure is a breach.
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-18](#a-18)
 
 #### R-4.1-c
 
-> the following identifiers are used. […] To signal Phishing-Resistant MFA: […] Identifier: https://refeds.org/profile/mfa/phr
+> […] the following identifiers are used. […] To signal Phishing-Resistant MFA: Identifier: https://refeds.org/profile/mfa/phr
 
 - **Section**: 4.1
 - **Level**: Declarative
@@ -222,6 +217,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion, as the exact identifier; in the request, in the same element of `<RequestedAuthnContext>`.
 - **Precondition**: The IdP signals Phishing-Resistant MFA in an assertion. When it has to is set by §4.2.2.
 - **Scope**: In
+- **Effective level**: MUST in assertions, by R-4.3-c: a failure is a breach. In requests, SHOULD, by R-4.3-b.
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-12](#a-12), [A-20](#a-20)
 
@@ -235,6 +231,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. The identifier is visible, but a true and a false claim look the same.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Effective level**: binding, by A-18: a failure is a breach.
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-18](#a-18)
 
@@ -242,7 +239,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.2.1-a
 
-> An SP/RP conforming to this Profile SHOULD explicitly request exactly one of General MFA or Phishing-Resistant MFA
+> An SP/RP conforming to this Profile SHOULD explicitly request exactly one of General MFA or Phishing-Resistant MFA […]
 
 - **Section**: 4.2.1
 - **Level**: SHOULD
@@ -254,7 +251,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.2.1-b
 
-> SHOULD explicitly request exactly one of General MFA or Phishing-Resistant MFA and no other authentication context values.
+> […] SHOULD explicitly request exactly one of General MFA or Phishing-Resistant MFA and no other authentication context values.
 
 - **Section**: 4.2.1
 - **Level**: SHOULD
@@ -290,13 +287,13 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.2.2.1-a
 
-> If the SP/RP requests General MFA, then: […] If the IdP/OP performs General MFA, it MUST assert https://refeds.org/profile/mfa
+> If the SP/RP requests General MFA, then: If the IdP/OP performs General MFA, it MUST assert https://refeds.org/profile/mfa
 
 - **Section**: 4.2.2.1
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the General MFA identifier and no other.
-- **Precondition**: The SP requested only General MFA. The user completed General MFA without a phishing-resistant factor. The second factor may have been enrolled for the first time during the request, or its challenge skipped on a remembered device.
+- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the General MFA identifier. Another value next to it does not breach this quote; it breaches the decision on A-15, and is reported as such.
+- **Precondition**: The SP requested only General MFA. The user completed General MFA without a phishing-resistant factor, now or earlier in an IdP session that is reused. The second factor may have been enrolled for the first time during the request, or its challenge skipped on a remembered device.
 - **Scope**: In
 - **Applies to**: IdPs that offer General MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-13](#a-13), [A-15](#a-15), [A-17](#a-17)
@@ -309,7 +306,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: MUST
 - **Binds**: IdP
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the General MFA identifier is present.
-- **Precondition**: The SP requested only General MFA. The user completed Phishing-Resistant MFA.
+- **Precondition**: The SP requested only General MFA. The user completed Phishing-Resistant MFA, now or earlier in an IdP session that is reused.
 - **Scope**: In
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-13](#a-13)
@@ -335,18 +332,18 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: MUST
 - **Binds**: IdP
 - **Observable**: Yes. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place. When the IdP knows on its own that it cannot satisfy the request, no response is a breach (A-9).
-- **Precondition**: The SP requested General MFA. The IdP performed neither General nor Phishing-Resistant MFA, for example because the user completed a single factor on a device that is not remembered. Either the IdP knew it on its own, without the user, or it answered the SP. If it depends on the user and the SP gets no answer, only R-4.2.6-a applies (A-9).
+- **Precondition**: The SP requested only General MFA. The IdP performed neither General nor Phishing-Resistant MFA, for example because the user completed a single factor on a device that is not remembered. Either the IdP knew it on its own, without the user, or it answered the SP. If it depends on the user and the SP gets no answer, only R-4.2.6-a applies (A-9).
 - **Scope**: In
 - **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-9](#a-9)
 
 #### R-4.2.2.2-a
 
-> If the SP/RP requests Phishing-Resistant MFA, then: […] If the IdP/OP performs Phishing-Resistant MFA, it MUST assert https://refeds.org/profile/mfa/phr
+> If the SP/RP requests Phishing-Resistant MFA, then: If the IdP/OP performs Phishing-Resistant MFA, it MUST assert https://refeds.org/profile/mfa/phr
 
 - **Section**: 4.2.2.2
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the Phishing-Resistant identifier and no other.
+- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the Phishing-Resistant identifier. Another value next to it does not breach this quote; it breaches the decision on A-15, and is reported as such.
 - **Precondition**: The SP requested only Phishing-Resistant MFA. The user completed it, now or earlier in an IdP session that is reused.
 - **Scope**: In
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
@@ -393,20 +390,20 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.2.3.2-a
 
-> If the SP/RP requests General MFA and the IdP/OP has an existing session that satisfies either General MFA or Phishing-Resistant MFA, and the SP/RP does not request a protocol-specific forced authentication, the IdP/OP MAY reuse the session as is
+> If the SP/RP requests General MFA and the IdP/OP has an existing session that satisfies either General MFA or Phishing-Resistant MFA, and the SP/RP does not request a protocol-specific forced authentication, the IdP/OP MAY reuse the session as is […]
 
 - **Section**: 4.2.3.2
 - **Level**: MAY
 - **Binds**: IdP
 - **Observable**: Partly. An unchanged `AuthnInstant` suggests reuse, but only the user sees whether the IdP prompted. Reusing and not reusing both conform.
 - **Precondition**: An IdP session exists that satisfies General or Phishing-Resistant MFA. The SP requested General MFA without `ForceAuthn`.
-- **Scope**: In
+- **Scope**: In: record only. It cannot fail
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-4](#a-4), [A-6](#a-6)
 
 #### R-4.2.3.2-b
 
-> the IdP/OP MAY reuse the session as is, returning the General MFA signal in its response
+> […] the IdP/OP MAY reuse the session as is, returning the General MFA signal in its response […]
 
 - **Section**: 4.2.3.2
 - **Level**: Declarative
@@ -414,11 +411,12 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the General MFA identifier, even if the session satisfies Phishing-Resistant MFA.
 - **Precondition**: An IdP session exists that satisfies General or Phishing-Resistant MFA. The SP requested General MFA without `ForceAuthn`. The IdP reused the session.
 - **Scope**: In
+- **Effective level**: MUST, by R-4.2.2.1-a to R-4.2.2.1-c: a failure is a breach.
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 
 #### R-4.2.3.2-c
 
-> the IdP/OP MAY reuse the session as is […] subject to the authentication time signalling requirements in Section 4.2.4.
+> […] the IdP/OP MAY reuse the session as is […] subject to the authentication time signalling requirements in Section 4.2.4.
 
 - **Section**: 4.2.3.2
 - **Level**: Declarative
@@ -426,13 +424,14 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Partly. In `AuthnInstant`, within the limits given for each entry of §4.2.4.
 - **Precondition**: An IdP session exists that satisfies General or Phishing-Resistant MFA. The SP requested General MFA without `ForceAuthn`. The IdP reused the session.
 - **Scope**: In
+- **Effective level**: that of each entry of §4.2.4: MUST for R-4.2.4.1-a, SHOULD or SHOULD NOT for the rest.
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 
 ### §4.2.4 Authentication Time Requirements
 
 #### R-4.2.4-a
 
-> an IdP SHOULD set a protocol-specific field indicating the time of authentication to the earliest time within an SSO session that a user first successfully completed an authentication step that required user interaction.
+> […] an IdP SHOULD set a protocol-specific field indicating the time of authentication to the earliest time within an SSO session that a user first successfully completed an authentication step that required user interaction.
 
 - **Section**: 4.2.4
 - **Level**: SHOULD
@@ -444,7 +443,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.2.4-b
 
-> this disqualifies setting the time of authentication based only on the presence of a browser cookie as a challenge bypass mechanism (e.g., “Remember me”).
+> […] this disqualifies setting the time of authentication based only on the presence of a browser cookie as a challenge bypass mechanism (e.g., “Remember me”).
 
 - **Section**: 4.2.4
 - **Level**: SHOULD (no keyword of its own; takes the level of R-4.2.4-a by the decision on [A-18](#a-18))
@@ -520,7 +519,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.2.5-a
 
-> Upon receiving a protocol-specific authentication request asking for forced authentication of a user, an IdP SHOULD immediately authenticate the user
+> Upon receiving a protocol-specific authentication request asking for forced authentication of a user, an IdP SHOULD immediately authenticate the user […]
 
 - **Section**: 4.2.5
 - **Level**: SHOULD
@@ -532,7 +531,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.2.5-b
 
-> Upon receiving a protocol-specific authentication request asking for forced authentication of a user, an IdP SHOULD immediately authenticate the user using all required authentication factors
+> Upon receiving a protocol-specific authentication request asking for forced authentication of a user, an IdP SHOULD immediately authenticate the user using all required authentication factors […]
 
 - **Section**: 4.2.5
 - **Level**: SHOULD
@@ -570,7 +569,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.2.6-b
 
-> Any error MUST follow the conventions of the underlying protocol (e.g., SAML \<StatusCode\>, OIDC error response)
+> Any error MUST follow the conventions of the underlying protocol (e.g., SAML \<StatusCode\>, OIDC error response) […]
 
 - **Section**: 4.2.6
 - **Level**: MUST
@@ -604,6 +603,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Yes. In `<RequestedAuthnContext>` of the request and `<AuthnContext>` of the assertion.
 - **Precondition**: The SP requested a strength, or the IdP asserted one.
 - **Scope**: In
+- **Effective level**: MUST in assertions, by R-4.3-c: a failure is a breach. In requests, SHOULD, by R-4.3-b.
 
 #### R-4.3-b
 
@@ -652,6 +652,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Yes. In `AuthnInstant`.
 - **Precondition**: The IdP returned an assertion that signals a time of authentication.
 - **Scope**: In
+- **Effective level**: MUST, by R-4.2.4.1-a: a failure is a breach.
 - **Ambiguities**: [A-18](#a-18)
 
 #### R-4.3-f
@@ -664,6 +665,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Partly. The SP writes the attribute. That the IdP recognised it shows only through R-4.2.5-a.
 - **Precondition**: An IdP session exists. The SP sent a request with `ForceAuthn`.
 - **Scope**: In
+- **Effective level**: for the IdP, SHOULD, by R-4.2.5-a: a failure is a deviation. For the SP, binding, by A-18.
 - **Ambiguities**: [A-3](#a-3), [A-18](#a-18)
 
 #### R-4.3-g
@@ -676,11 +678,12 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. By its title it concerns metadata, which is not part of the request or the response.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Effective level**: recommendation: a failure is a deviation.
 - **Ambiguities**: [A-18](#a-18)
 
 #### R-4.3-h
 
-> When signalling a failure to understand or satisfy a request for context classes defined in this Profile, the error response MUST contain the second-level \<StatusCode\> value of urn:oasis:names:tc:SAML:2.0:status:NoAuthnContext
+> When signalling a failure to understand or satisfy a request for context classes defined in this Profile, the error response MUST contain the second-level \<StatusCode\> value of urn:oasis:names:tc:SAML:2.0:status:NoAuthnContext […]
 
 - **Section**: 4.3
 - **Level**: MUST
@@ -692,7 +695,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.3-i
 
-> When signalling a failure to understand or satisfy a request for context classes defined in this Profile, the error response MUST contain the second-level \<StatusCode\> value of urn:oasis:names:tc:SAML:2.0:status:NoAuthnContext
+> When signalling a failure to understand or satisfy a request for context classes defined in this Profile, the error response MUST contain the second-level \<StatusCode\> value of urn:oasis:names:tc:SAML:2.0:status:NoAuthnContext […]
 
 - **Section**: 4.3
 - **Level**: MUST
@@ -714,6 +717,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. Not part of a SAML exchange.
 - **Precondition**: None: not observable.
 - **Scope**: Out: OpenID Connect binding; the suite speaks SAML only
+- **Effective level**: MUST, by R-4.4-b and R-4.4-c: a failure is a breach.
 
 #### R-4.4-b
 
@@ -740,7 +744,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.4-d
 
-> an OP supporting this Profile MUST support the claims parameter request feature in conjunction with an RP requesting the acr claim with the essential flag set to true.
+> […] an OP supporting this Profile MUST support the claims parameter request feature in conjunction with an RP requesting the acr claim with the essential flag set to true.
 
 - **Section**: 4.4
 - **Level**: MUST
@@ -760,10 +764,12 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. Not part of a SAML exchange.
 - **Precondition**: None: not observable.
 - **Scope**: Out: OpenID Connect binding; the suite speaks SAML only
+- **Effective level**: MUST, by R-4.2.4.1-a: a failure is a breach.
+- **Ambiguities**: [A-18](#a-18)
 
 #### R-4.4-f
 
-> Forced authentication, as discussed in Section 4.2.5, is signalled by means of the prompt and/or max_age request parameters
+> Forced authentication, as discussed in Section 4.2.5, is signalled by means of the prompt and/or max_age request parameters […]
 
 - **Section**: 4.4
 - **Level**: Declarative (binding; decision on [A-18](#a-18))
@@ -771,10 +777,12 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. Not part of a SAML exchange.
 - **Precondition**: None: not observable.
 - **Scope**: Out: OpenID Connect binding; the suite speaks SAML only
+- **Effective level**: for the IdP, SHOULD, by R-4.2.5-a: a failure is a deviation. For the SP, binding, by A-18.
+- **Ambiguities**: [A-18](#a-18)
 
 #### R-4.4-g
 
-> When signalling a failure to understand or satisfy a request for any acr claim value defined in this Profile, the error response MUST contain the unmet_authentication_requirements status value
+> When signalling a failure to understand or satisfy a request for any acr claim value defined in this Profile, the error response MUST contain the unmet_authentication_requirements status value […]
 
 - **Section**: 4.4
 - **Level**: MUST
@@ -786,7 +794,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.4-h
 
-> When signalling a failure to understand or satisfy a request for any acr claim value defined in this Profile, the error response MUST contain the unmet_authentication_requirements status value
+> When signalling a failure to understand or satisfy a request for any acr claim value defined in this Profile, the error response MUST contain the unmet_authentication_requirements status value […]
 
 - **Section**: 4.4
 - **Level**: MUST
@@ -798,7 +806,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 #### R-4.4-i
 
-> the error response MUST contain the unmet_authentication_requirements status value with an error_description as applicable to the situation.
+> […] the error response MUST contain the unmet_authentication_requirements status value with an error_description as applicable to the situation.
 
 - **Section**: 4.4
 - **Level**: MUST
@@ -809,25 +817,33 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 
 ## Text without an entry
 
-Sentences of sections 3 and 4 that create no obligation.
+Sentences of sections 3 and 4 that create no obligation, and one passage of §1.5.1 that reads like one.
 
 | Section | Text | Why it has no entry |
 |---|---|---|
+| 1.5.1 | “When using this Profile, one must strictly adhere to the semantics described in Sections 3 and 4.” […] “Using any of the values defined in this Profile to signal compliance with an organisation’s internal policies is not appropriate.” | Section 1 is informative. It reads as a rule on the use of the identifiers, and an SP cannot observe it. |
 | 3 | “Multi-factor authentication refers to the use of multiple, discrete factors…” | General description; the text itself says it is not enough and defines the rest. |
-| 3.3 | “…it is important to accurately communicate a well-defined notion of ‘freshness of authentication’…” | States an aim and points to §4.2.4 for the requirements. |
+| 3.2 | Guidance: “Independence means that access to one factor does not by itself grant access to or allow the replacement of the other factor.” | Explains R-3.2-b and R-3.2-c; Guidance adds no requirement (A-18). |
+| 3.2 | Guidance: “For example, possession of a Single-Factor device by itself cannot be used to reset a “first factor” password if independence is to be maintained.” | Example of what R-3.2-c rules out. |
+| 3.2 | Guidance: “Another precluded example is where the user’s “first factor” password grants access to a virtual telecom device that receives SMS OTPs acting as the “second factor”, allowing registration of additional devices without MFA.” | Example of what R-3.2-b and R-3.2-c rule out. |
+| 3.3 | “[…] it is important to accurately communicate a well-defined notion of “freshness of authentication” to relying parties.” | States an aim and points to §4.2.4 for the requirements. |
+| 4 | “This Section defines the runtime signalling semantics for **General MFA (MFA)** and **Phishing-Resistant MFA (PHR)**.” | Says what the section contains. |
 | 4 | “These requirements apply to all conformant Identity Providers (IdPs/OPs) and Service Providers (SPs/RPs).” | Says who is bound by the section. Reflected in the field “Binds”. |
 | 4.2.2 | “The following normative rules govern…” | Introduces the clauses. |
 | 4.2.4 | “This Profile does not impose elapsed-time constraints…” | States that there is no obligation: an old time of authentication is not in itself a breach. |
 | 4.2.4 | “The following protocol-agnostic rules apply…” | Introduces the clauses; limits them to assertions of either identifier. |
-| 4.3 | “Using other Comparison values will often result in unpredictable behaviour or failures.” | Gives the reason for R-4.3-d. |
+| 4.3 | Guidance: “Using other Comparison values will often result in unpredictable behaviour or failures.” | Gives the reason for R-4.3-d; Guidance adds no requirement (A-18). |
+| 4.4 | “In OpenID Connect, authentication requirements and results are expressed using the acr and amr claims.” | Describes OpenID Connect; the claim that the profile uses is in R-4.4-a. |
 | 4.4 | “Use of the amr claim is outside the scope of this Profile.” | Excludes a claim. |
 | 4.4 | The two mechanisms to request `acr`, and “Using both together results in unspecified behaviour.” | Describes OpenID Connect; the obligation is R-4.4-d. |
+| 4.4 | “Examples of this can be found in Appendix A.” | Points to the examples. |
 | 4.4 | “…the latter in particular provides more fine-grained control than the equivalent SAML feature.” | Comment. |
 
 ## Ambiguities
 
 Points where the text allows more than one reading, or two clauses clash. The order of the readings is not a
-preference. All have a **Decision** by the maintainer.
+preference. **Entries** lists the entries whose reading depends on the point; those that cite it only in
+**Applies to** are not repeated. All have a **Decision** by the maintainer.
 
 **Criterion**: ambiguities are decided by what the profile says and, where it is silent or allows two readings, by
 what the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0* (V1.0, 10 June 2026) says.
@@ -1104,7 +1120,7 @@ In §4.2.2.1, the bullet on Phishing-Resistant MFA says “only”. The bullet o
 
 **Enrolling a factor with a single factor**
 
-§3.2 allows the “initial enrolment of one or more additional factors” with one factor. It then requires independence, “subsequently”, in the processes to “add” factors. It does not say when “initial” ends, or whether the authentication in which the enrolment happens counts as MFA.
+§3.2 allows “Initial enrolment of one or more additional factors” with one factor. It then requires independence (“Subsequently”) in the processes to “add” factors. It does not say when “initial” ends, or whether the authentication in which the enrolment happens counts as MFA.
 
 1. A user who enrols a second factor during the request and then uses it has completed General MFA.
 2. That authentication rests on a single factor: only later ones qualify.
@@ -1128,7 +1144,7 @@ Sections 3 and 4 are normative, and §3 adds “unless noted otherwise”. Some 
 
 **Consequence**: “Disqualifies” is either a prohibition or part of a SHOULD. The examples in the §3.2 guidance are either forbidden cases or illustrations.
 
-**Entries**: R-3.2-e, R-4.1-b, R-4.1-d, R-4.2.4-b, R-4.3-e, R-4.3-f, R-4.3-g
+**Entries**: R-4.1-b, R-4.1-d, R-4.2.4-b, R-4.3-e, R-4.3-f, R-4.3-g, R-4.4-e, R-4.4-f
 
 **Decision** (2026-12-23): Reading 2. A sentence without a keyword takes the level of the clause it explains, or has none. “Guidance” illustrates, and “are encouraged to” is a recommendation. “Disqualifies” explains the SHOULD before it (R-4.2.4-a): it is a SHOULD and binds the IdP. Two exceptions are binding because they define terms of the profile: “is signalled by means of” (§4.3, §4.4), which defines the binding, and “This identifier represents authentication performed in accordance with…” (§4.1), which defines what each identifier means. Asserting an identifier that is not true is therefore a breach of the profile. Source: the profile, §2 (levels as in RFC 2119).
 
@@ -1249,4 +1265,4 @@ its level from elsewhere.
 | 32 | MUST | 4.4 | 270 | R-4.4-d |
 | 33 | MUST | 4.4 | 276 | R-4.4-g, R-4.4-h, R-4.4-i |
 
-These 17 entries have no keyword of their own: R-3.2-e, R-3.4-a, R-3.5-c, R-4.1-a, R-4.1-b, R-4.1-c, R-4.1-d, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.4-b, R-4.3-a, R-4.3-e, R-4.3-f, R-4.3-g, R-4.4-a, R-4.4-e, R-4.4-f.
+These 16 entries have no keyword of their own: R-3.4-a, R-3.5-c, R-4.1-a, R-4.1-b, R-4.1-c, R-4.1-d, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.4-b, R-4.3-a, R-4.3-e, R-4.3-f, R-4.3-g, R-4.4-a, R-4.4-e, R-4.4-f.
