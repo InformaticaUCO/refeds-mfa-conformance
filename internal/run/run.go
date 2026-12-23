@@ -268,7 +268,7 @@ func (r *Run) Receive(relayState, samlResponse string) (scenario, refusal string
 	return a.Scenario, o.Refusal, nil
 }
 
-// Answer records Q-1 and Q-2. It can be repeated.
+// Answer records Q-1 and Q-2. It can be repeated. With a valid response, only answers without Q-2 are final.
 func (r *Run) Answer(id string, in suite.Answers) error {
 	for _, f := range slices.Concat(in.Asked, in.Completed) {
 		if !slices.Contains(suite.Factors, f) {
@@ -297,7 +297,10 @@ func (r *Run) Answer(id string, in suite.Answers) error {
 		return fmt.Errorf("the exchange has not started: %w", ErrState)
 	}
 	if x.Response != nil {
-		in.StillTrying, in.WayOut = nil, nil
+		if in.StillTrying != nil || in.WayOut != nil { // written without knowing of the response
+			yes := true
+			in.StillTrying, in.WayOut = &yes, nil
+		}
 	} else if in.StillTrying == nil || !*in.StillTrying && in.WayOut == nil {
 		return fmt.Errorf("%w: there is no response, so Q-2 needs an answer", ErrInput)
 	}

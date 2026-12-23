@@ -45,7 +45,8 @@
 <h3>The user cannot go on</h3>
 {{template "questions" .}}</details>
 {{else if eq .Phase "questions"}}<p>The response arrived at {{template "time" .X.Received}}.</p>
-{{template "questions" .}}
+{{if .X.Answers}}<p class="box warn">These answers were written before you knew of the response, so they do not count yet. Correct them if the user did more since then, and confirm them.</p>
+{{end}}{{template "questions" .}}
 {{else}}<p>{{if .X.Answered}}The response arrived at {{template "time" .X.Received}}.{{else}}No response arrived: {{if eq .Q2 "way"}}the user stopped, but there was a way forward or back{{else}}the user had no way forward or back{{end}}.{{end}}
 Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed: {{with .X.Answers.Completed}}{{list .}}{{else}}nothing{{end}}.{{if .X.Answers.Choice}} The user could choose.{{end}}</p>
 <details data-key="answers-{{.X.ID}}"><summary>Correct the answers</summary>
@@ -89,7 +90,7 @@ Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed:
 <label><input type="radio" name="q2" value="way"{{if eq .Q2 "way"}} checked{{end}}> No, but there was a way forward or back</label>
 <label><input type="radio" name="q2" value="stranded"{{if eq .Q2 "stranded"}} checked{{end}}> No, and there was no way forward or back, for example an error page without a link back to the service</label>
 </fieldset>{{end}}
-<button{{if .Current}} class="primary"{{end}}>{{if .X.Answers}}Change the answers{{else}}Save the answers{{end}}</button>
+<button{{if .Current}} class="primary"{{end}}>{{if and .X.Answers (eq .Phase "questions")}}Confirm the answers{{else if .X.Answers}}Change the answers{{else}}Save the answers{{end}}</button>
 </form>{{end}}
 
 {{define "result"}}{{if .State.Verdicts}}<ul class="verdicts by-entry">{{range .State.Verdicts}}<li>{{if $.Open}}<a href="/report#{{.Entry}}">{{.Entry}}</a>{{else}}<span>{{.Entry}}</span>{{end}} {{template "why" .}}</li>

@@ -162,6 +162,8 @@ func TestScenarioStepByStep(t *testing.T) {
 	page("restarted", address, forLater)
 	c.signIn(c.idp, view(0))
 	page("questions", q1, forLater, "Save the answers")
+	send(0, url.Values{"asked": {"password"}, "completed": {"password"}, "q2": {"trying"}})
+	page("a form from before the response", q1, forLater, "The response arrived at", "before you knew", "Confirm the answers", `value="password" aria-label="password completed" checked`)
 	send(0, url.Values{"asked": {"password", "second-factor"}, "completed": {"password", "second-factor"}})
 	page("wait", count+`="10"`, correct, q1, forLater, "Asked for: password, second-factor")
 	c.idp.Clock.Advance(4 * time.Second)

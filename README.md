@@ -250,7 +250,9 @@ For each exchange, in order:
    IdP offered any way forward or back. An exception or a dead-end page without a link back to the
    service is `"way_out": false`.
 
-   Answers sent with `"still_trying": true` do not count once a valid response arrives: send them again.
+   To confirm the answers once a valid response has arrived, send them without `still_trying` and `way_out`.
+   Those with either of them, sent before or after the response, are not judged: `GET /api/exchanges/{id}`
+   then gives the state `received`, and `exchange.answers.still_trying` is `true`.
 
 The API gives the result at any time, so there is no need for the exit code. Stopping the suite with
 SIGTERM also writes the open report.
