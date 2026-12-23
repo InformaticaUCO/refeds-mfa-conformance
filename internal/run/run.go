@@ -16,6 +16,7 @@ import (
 
 // Run is the state of one report. It is safe for concurrent use.
 type Run struct {
+	id       string
 	settings suite.Settings
 	sp       *sp.SP
 	read     func(encoded, requestID string, now time.Time) *suite.Observation
@@ -52,6 +53,9 @@ func New(settings suite.Settings, s *sp.SP, idp string, now func() time.Time) *R
 	wall := func() time.Time { return now().Round(0) } // a saved time has no monotonic clock
 	return &Run{settings: settings, sp: s, read: s.Read, idp: idp, now: wall}
 }
+
+// ID of the report, empty if it is only in memory.
+func (r *Run) ID() string { return r.id }
 
 // Settings of the run.
 func (r *Run) Settings() suite.Settings { return r.settings }

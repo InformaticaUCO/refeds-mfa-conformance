@@ -119,6 +119,12 @@ func (s *SP) ErrorURL() string {
 	return ""
 }
 
+// EntityID of the SP.
+func (s *SP) EntityID() string { return s.options.EntityID }
+
+// ACS is the address that receives the responses.
+func (s *SP) ACS() string { return s.options.ACS.String() }
+
 // Metadata of the SP, to register it at the IdP.
 func (s *SP) Metadata() ([]byte, error) { return s.options.MetadataXML() }
 
