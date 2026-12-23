@@ -38,13 +38,21 @@ func TestServeStopAndContinue(t *testing.T) {
 		}
 	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	read := func(resp *http.Response, err error) (int, string, string) {
+	read := func(method, target string, form url.Values) (int, string, string) {
 		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(form.Encode()))
 		if err != nil {
 			t.Fatal(err)
 		}
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
 		b, _ := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
 		return resp.StatusCode, string(b), resp.Header.Get("Location")
 	}
 	run := func(want int, use func()) {
@@ -87,11 +95,11 @@ func TestServeStopAndContinue(t *testing.T) {
 	}
 	var response url.Values
 	run(exitOK, func() {
-		_, body, _ := read(client.Post(base+"/api/scenarios/S-04/attempts", "application/json", nil))
+		_, body, _ := read(http.MethodPost, base+"/api/scenarios/S-04/attempts", nil)
 		if err := json.Unmarshal([]byte(body), &a); err != nil {
 			t.Fatal(err)
 		}
-		_, _, location := read(client.Get(a.Exchanges[0].StartURL))
+		_, _, location := read(http.MethodGet, a.Exchanges[0].StartURL, nil)
 		_, msg, relay := idp.SignIn(location, []suite.Factor{suite.Password}, 0)
 		response = url.Values{"SAMLResponse": {msg}, "RelayState": {relay}}
 	})
@@ -102,16 +110,16 @@ func TestServeStopAndContinue(t *testing.T) {
 	id := strings.TrimSuffix(filepath.Base(files[0]), ".json")
 
 	run(exitNotMet, func() {
-		if code, body, _ := read(client.PostForm(base+"/saml/acs", response)); code != http.StatusConflict || !strings.Contains(body, id) {
+		if code, body, _ := read(http.MethodPost, base+"/saml/acs", response); code != http.StatusConflict || !strings.Contains(body, id) {
 			t.Errorf("before continuing: %d %s", code, body)
 		}
-		if code, body, _ := read(client.PostForm(base+"/reports/"+id+"/continue", nil)); code != http.StatusSeeOther {
+		if code, body, _ := read(http.MethodPost, base+"/reports/"+id+"/continue", nil); code != http.StatusSeeOther {
 			t.Fatalf("continue: %d %s", code, body)
 		}
-		if code, body, _ := read(client.PostForm(base+"/saml/acs", response)); code != http.StatusOK {
+		if code, body, _ := read(http.MethodPost, base+"/saml/acs", response); code != http.StatusOK {
 			t.Fatalf("after continuing: %d %s", code, body)
 		}
-		read(client.PostForm(base+"/exchanges/"+a.Exchanges[0].ID+"/answers", url.Values{"asked": {"password", "second-factor"}, "completed": {"password"}}))
+		read(http.MethodPost, base+"/exchanges/"+a.Exchanges[0].ID+"/answers", url.Values{"asked": {"password", "second-factor"}, "completed": {"password"}})
 	})
 	before, err := os.ReadFile(written)
 	if err != nil {

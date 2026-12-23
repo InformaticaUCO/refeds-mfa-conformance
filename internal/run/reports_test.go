@@ -418,3 +418,35 @@ func TestContinueWithOtherSettings(t *testing.T) {
 		t.Errorf("back to the first settings, S-17 was last run without D-1: %q", got)
 	}
 }
+
+// A response that is being read when another report opens is not recorded, so it can be sent again.
+func TestAnotherReportOpensWhileReading(t *testing.T) {
+	idp, dir := newIdP(), t.TempDir()
+	rs := reports(t, dir, minute, idp, entity, acs)
+	r, a, err := rs.Start("S-03")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := a.Exchanges[0].ID
+	req, err := r.Begin(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, msg, _ := idp.SignIn(req.Redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	read := r.read
+	r.read = func(encoded, requestID string, now time.Time) *suite.Observation {
+		if _, err := rs.New(); err != nil {
+			t.Error(err)
+		}
+		return read(encoded, requestID, now)
+	}
+	if _, _, err := r.Receive(id, msg); !errors.Is(err, ErrClosed) {
+		t.Errorf("%v", err)
+	}
+	if r, err = rs.Continue(r.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, why, err := r.Receive(id, msg); err != nil || why != "" {
+		t.Errorf("%q %v", why, err)
+	}
+}
