@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,6 +34,9 @@ type client struct {
 
 	saved   []*suite.Report
 	saveErr error
+
+	dir    string
+	reboot func() // starts the suite again, with the same files
 }
 
 func setup(t *testing.T) *client { return setupWith(t, false) }
@@ -56,13 +60,17 @@ func setupWith(t *testing.T, sign bool) *client {
 		t.Fatal(err)
 	}
 	d := suite.Declarations{General: true, PHR: true, RememberDevice: true, UserG: true, UserP: true, UserPGeneral: true}
-	r := run.New(suite.Settings{Declarations: d, Tolerance: time.Minute}, s, fakeidp.EntityID, clock.Now)
 	c := &client{t: t}
-	h = New(r, s, base, base.Host, func(rep *suite.Report) ([]string, error) {
-		c.saved = append(c.saved, rep)
-		return []string{"/dir/report.html", "/dir/report.json"}, c.saveErr
-	})
-	*c = client{t: t, base: srv.URL, idp: idp, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	dir := filepath.Join(t.TempDir(), "runs")
+	reboot := func() {
+		rs := run.NewReports(dir, suite.Settings{Declarations: d, Tolerance: time.Minute}, s, fakeidp.EntityID, clock.Now)
+		h = New(rs, s, base, base.Host, func(rep *suite.Report) ([]string, error) {
+			c.saved = append(c.saved, rep)
+			return []string{"/dir/report.html", "/dir/report.json"}, c.saveErr
+		})
+	}
+	reboot()
+	*c = client{t: t, base: srv.URL, idp: idp, dir: dir, reboot: reboot, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	return c
 }
 
@@ -184,6 +192,9 @@ func TestAutomation(t *testing.T) {
 
 func TestPages(t *testing.T) {
 	c := setup(t)
+	if code, _, h := c.post("/reports", nil); code != http.StatusSeeOther || h.Get("Location") != "/" {
+		t.Fatalf("new report: %d", code)
+	}
 	code, body, h := c.do(http.MethodGet, "/", "", "")
 	if code != http.StatusOK || !strings.Contains(body, "S-21") || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") {
 		t.Fatalf("%d %s", code, body)

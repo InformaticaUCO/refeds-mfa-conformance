@@ -1,4 +1,4 @@
-// Package run keeps the state of a run: the attempts at each scenario and their exchanges. It is in memory only.
+// Package run keeps the state of the reports: the attempts at each scenario and their exchanges.
 package run
 
 import (
@@ -14,16 +14,19 @@ import (
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
 )
 
-// Run is safe for concurrent use.
+// Run is the state of one report. It is safe for concurrent use.
 type Run struct {
+	id       string
 	settings suite.Settings
 	sp       *sp.SP
 	read     func(encoded, requestID string, now time.Time) *suite.Observation
 	idp      string
 	now      func() time.Time
+	save     func([]*suite.Attempt) error // nil: only in memory
 
 	mu       sync.Mutex
-	attempts []*suite.Attempt
+	closed   bool
+	attempts []*suite.Attempt // and its exchanges are never changed, only replaced
 }
 
 // Errors that a caller may tell apart.
@@ -31,6 +34,7 @@ var (
 	ErrNotFound = errors.New("not found")
 	ErrState    = errors.New("not possible now")
 	ErrInput    = errors.New("invalid answer")
+	ErrClosed   = errors.New("the report is not open")
 )
 
 // WaitError says that the scenario needs time between two exchanges.
@@ -43,14 +47,48 @@ func (e *WaitError) Error() string {
 	return "wait until " + e.Until.UTC().Format(time.RFC3339) + " to start this exchange"
 }
 
-// New starts an empty run. now is the clock of the SP.
+// New starts an empty run, kept only in memory. now is the clock of the SP.
 func New(settings suite.Settings, s *sp.SP, idp string, now func() time.Time) *Run {
 	settings.ErrorURL = s.ErrorURL()
-	return &Run{settings: settings, sp: s, read: s.Read, idp: idp, now: now}
+	wall := func() time.Time { return now().Round(0) } // a saved time has no monotonic clock
+	return &Run{settings: settings, sp: s, read: s.Read, idp: idp, now: wall}
 }
+
+// ID of the report, empty if it is only in memory.
+func (r *Run) ID() string { return r.id }
 
 // Settings of the run.
 func (r *Run) Settings() suite.Settings { return r.settings }
+
+// commit is the only way to change the attempts: if they cannot be saved, nothing changes.
+func (r *Run) commit(attempts []*suite.Attempt) error {
+	if r.closed {
+		return ErrClosed
+	}
+	if r.save != nil {
+		if err := r.save(attempts); err != nil {
+			return fmt.Errorf("the change could not be saved: %w", err)
+		}
+	}
+	r.attempts = attempts
+	return nil
+}
+
+// replace commits a new version of an exchange.
+func (r *Run) replace(a *suite.Attempt, i int, x suite.Exchange) error {
+	b := clone(a)
+	b.Exchanges[i] = &x
+	as := slices.Clone(r.attempts)
+	as[slices.Index(as, a)] = b
+	return r.commit(as)
+}
+
+// close ends the changes, once those under way have ended.
+func (r *Run) close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
+}
 
 // Start begins a new attempt at a scenario; it replaces the previous one in the report.
 func (r *Run) Start(scenario string) (*suite.Attempt, error) {
@@ -73,12 +111,14 @@ func (r *Run) Start(scenario string) (*suite.Attempt, error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.attempts = append(r.attempts, a)
+	if err := r.commit(append(slices.Clip(r.attempts), a)); err != nil {
+		return nil, err
+	}
 	return clone(a), nil
 }
 
-func (r *Run) find(id string) (*suite.Attempt, int) {
-	for _, a := range r.attempts {
+func find(attempts []*suite.Attempt, id string) (*suite.Attempt, int) {
+	for _, a := range attempts {
 		if i := slices.IndexFunc(a.Exchanges, func(x *suite.Exchange) bool { return x.ID == id }); i >= 0 {
 			return a, i
 		}
@@ -86,8 +126,25 @@ func (r *Run) find(id string) (*suite.Attempt, int) {
 	return nil, 0
 }
 
+// find returns an exchange that can be used, and the scenario it belongs to.
+func (r *Run) find(id string) (*suite.Attempt, int, *suite.Scenario, error) {
+	if r.closed {
+		return nil, 0, nil, ErrClosed
+	}
+	a, i := find(r.attempts, id)
+	if a == nil {
+		return nil, 0, nil, fmt.Errorf("exchange: %w", ErrNotFound)
+	}
+	if sc := suite.Find(a.Scenario); sc != nil {
+		if sc, missing := sc.For(r.settings.Declarations); len(missing) == 0 && sc.Fits(r.settings, a) {
+			return a, i, sc, nil
+		}
+	}
+	return nil, 0, nil, fmt.Errorf("this attempt at %s does not fit the current declarations or clock tolerance; repeat the scenario: %w", a.Scenario, ErrState)
+}
+
 // NotBefore is the earliest time to begin an exchange. It fails if the exchange cannot begin at all.
-func (r *Run) notBefore(a *suite.Attempt, i int) (time.Time, error) {
+func (r *Run) notBefore(a *suite.Attempt, i int, sc *suite.Scenario) (time.Time, error) {
 	x := a.Exchanges[i]
 	if x.Finished() {
 		return time.Time{}, fmt.Errorf("this exchange is finished; start the scenario again: %w", ErrState)
@@ -99,7 +156,6 @@ func (r *Run) notBefore(a *suite.Attempt, i int) (time.Time, error) {
 	if !prev.Answered() {
 		return time.Time{}, fmt.Errorf("the previous exchange has no response: %w", ErrState)
 	}
-	sc, _ := suite.Find(a.Scenario).For(r.settings.Declarations)
 	return prev.Received.Add(sc.Steps[i].MinWait(r.settings)), nil
 }
 
@@ -107,15 +163,15 @@ func (r *Run) notBefore(a *suite.Attempt, i int) (time.Time, error) {
 func (r *Run) Begin(id string) (*sp.Request, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a, i := r.find(id)
-	if a == nil {
-		return nil, fmt.Errorf("exchange: %w", ErrNotFound)
-	}
-	from, err := r.notBefore(a, i)
+	a, i, sc, err := r.find(id)
 	if err != nil {
 		return nil, err
 	}
-	x := a.Exchanges[i]
+	from, err := r.notBefore(a, i, sc)
+	if err != nil {
+		return nil, err
+	}
+	x := *a.Exchanges[i]
 	if !x.Sent.IsZero() {
 		return nil, fmt.Errorf("this exchange has already started; if the login was lost, restart it in the page of %s: %w", a.Scenario, ErrState)
 	}
@@ -128,6 +184,9 @@ func (r *Run) Begin(id string) (*sp.Request, error) {
 		return nil, err
 	}
 	x.RequestID, x.RequestXML, x.Sent = req.ID, req.XML, now
+	if err := r.replace(a, i, x); err != nil {
+		return nil, err
+	}
 	return req, nil
 }
 
@@ -135,55 +194,57 @@ func (r *Run) Begin(id string) (*sp.Request, error) {
 func (r *Run) Restart(id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a, i := r.find(id)
-	if a == nil {
-		return fmt.Errorf("exchange: %w", ErrNotFound)
+	a, i, _, err := r.find(id)
+	if err != nil {
+		return err
 	}
 	x := a.Exchanges[i]
 	if x.Sent.IsZero() || x.Finished() {
 		return fmt.Errorf("only an exchange that is waiting can be restarted: %w", ErrState)
 	}
-	a.Exchanges[i] = &suite.Exchange{ID: x.ID, Request: x.Request, ForceAuthn: x.ForceAuthn}
-	return nil
+	return r.replace(a, i, suite.Exchange{ID: x.ID, Request: x.Request, ForceAuthn: x.ForceAuthn})
 }
 
 // waiting finds the exchange that expects a response.
-func (r *Run) waiting(relayState string) (*suite.Attempt, *suite.Exchange, error) {
-	a, i := r.find(relayState)
-	if a == nil {
-		return nil, nil, fmt.Errorf("no exchange for this RelayState: %w", ErrNotFound)
+func (r *Run) waiting(relayState string) (*suite.Attempt, int, error) {
+	a, i, _, err := r.find(relayState)
+	if err != nil {
+		return nil, 0, err
 	}
 	x := a.Exchanges[i]
 	if x.Sent.IsZero() || x.Finished() {
-		return nil, nil, fmt.Errorf("no response is expected for this exchange: %w", ErrState)
+		return nil, 0, fmt.Errorf("no response is expected for this exchange: %w", ErrState)
 	}
-	return a, x, nil
+	return a, i, nil
 }
 
 // Receive records the response posted with a RelayState, which is the ID of the exchange. It returns the scenario and,
 // if the response was refused, why: the exchange then goes on waiting, because anyone can post a message.
 func (r *Run) Receive(relayState, samlResponse string) (scenario, refusal string, err error) {
 	r.mu.Lock()
-	_, x, err := r.waiting(relayState)
+	a, i, err := r.waiting(relayState)
 	if err != nil {
 		r.mu.Unlock()
 		return "", "", err
 	}
-	requestID, received := x.RequestID, r.now()
+	requestID, received := a.Exchanges[i].RequestID, r.now()
 	r.mu.Unlock()
 
 	o := r.read(samlResponse, requestID, received) // may take long, so without the lock
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a, x, err := r.waiting(relayState)
-	if err != nil {
+	if a, i, err = r.waiting(relayState); err != nil {
 		return "", "", err
 	}
+	x := *a.Exchanges[i]
 	if x.RequestID != requestID {
 		return "", "", fmt.Errorf("the exchange was restarted: %w", ErrState)
 	}
 	x.Received, x.Response = received, o
+	if err := r.replace(a, i, x); err != nil {
+		return "", "", err
+	}
 	return a.Scenario, o.Refusal, nil
 }
 
@@ -207,11 +268,11 @@ func (r *Run) Answer(id string, in suite.Answers) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a, i := r.find(id)
-	if a == nil {
-		return fmt.Errorf("exchange: %w", ErrNotFound)
+	a, i, _, err := r.find(id)
+	if err != nil {
+		return err
 	}
-	x := a.Exchanges[i]
+	x := *a.Exchanges[i]
 	if x.Sent.IsZero() {
 		return fmt.Errorf("the exchange has not started: %w", ErrState)
 	}
@@ -221,35 +282,32 @@ func (r *Run) Answer(id string, in suite.Answers) error {
 		return fmt.Errorf("%w: there is no response, so Q-2 needs an answer", ErrInput)
 	}
 	x.Answers = &in
-	return nil
+	return r.replace(a, i, x)
 }
 
 // Exchange returns a copy of the exchange, and from when it can begin.
 func (r *Run) Exchange(id string) (x *suite.Exchange, notBefore time.Time, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a, i := r.find(id)
-	if a == nil {
-		return nil, time.Time{}, fmt.Errorf("exchange: %w", ErrNotFound)
+	a, i, sc, err := r.find(id)
+	if err != nil {
+		return nil, time.Time{}, err
 	}
-	from, _ := r.notBefore(a, i)
+	from, _ := r.notBefore(a, i, sc)
 	return clone(a).Exchanges[i], from, nil
 }
 
 // Reset forgets every attempt.
-func (r *Run) Reset() {
+func (r *Run) Reset() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.attempts = nil
+	return r.commit(nil)
 }
 
 // Report judges what there is so far.
 func (r *Run) Report() *suite.Report {
 	r.mu.Lock()
-	var as []*suite.Attempt
-	for _, a := range r.attempts {
-		as = append(as, clone(a))
-	}
+	as := r.attempts
 	r.mu.Unlock()
 	return suite.NewReport(r.settings, r.idp, as, r.now())
 }

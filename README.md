@@ -55,15 +55,33 @@ cp config.example.json config.json   # and edit it
    ./refeds-mfa-conformance -config config.json -metadata > sp-metadata.xml
    ```
 
-2. Open `base_url` in one browser and use another, or a private window, as the browser of the
-   user. Each scenario says what to do there and gives the address to open.
+2. Open `base_url` in one browser and choose “New report”, or “Continue” in a saved one. Use another
+   browser, or a private window, as the browser of the user. Each scenario says what to do there and
+   gives the address to open.
 3. After each exchange, answer what the IdP asked for. The suite cannot see it, and without
    the answer nothing is judged.
    If a response is refused, the exchange goes on waiting for a valid one. Each exchange sends
    its request only once: if the login is lost, restart the exchange in the page of the scenario.
-4. Stop the suite with Ctrl+C. It writes `report.html` and `report.json` in `report_dir`.
+4. Stop the suite with Ctrl+C. It writes `report.html` and `report.json` of the open report in
+   `report_dir`. If none is open, it writes nothing.
 
-The run is kept only in memory: stopping the suite ends it.
+### Saved reports
+
+Every change is saved at once in `runs/`, next to the configuration file, with one file per report.
+Stop the suite whenever you want and continue later, even in the middle of a login: if the response
+arrives before you continue its report, continue it and reload that page.
+
+- A new report deletes no other. To delete one, delete its file while it is not open.
+- If a change cannot be saved, it is not made, and no request is sent to the IdP.
+- A report is judged with the current declarations and clock tolerance. If the last attempt at a
+  scenario does not fit them, because its requests or waits would be others, it stays in the file but
+  does not count, and the report asks to repeat the scenario.
+- A report cannot continue if the IdP, the entity ID of the SP or the address that receives the
+  responses changed, or if its file is damaged or has another version. The home page says why, and the
+  file is left as it is.
+
+> The files hold personal data of the test users and whole SAML messages. Only their owner can read
+> them, but they are not encrypted. Do not publish them, and delete them when you no longer need them.
 
 What the SP supports:
 
@@ -127,8 +145,8 @@ Many IdPs do not sign their errors. An unsigned one is judged if it names the Id
 it answers, and the report marks its verdicts with “unsigned message”: nothing proves that the
 IdP sent it.
 
-The exit code is 1 if something is not met, 2 if the suite could not run and 0 otherwise, even
-if there are requirements not judged. The JSON report has the same in `has_not_met` and
+The exit code is 1 if something is not met in the open report, 2 if the suite could not run and 0
+otherwise, even if there are requirements not judged or no report is open. The JSON report has the same in `has_not_met` and
 `summary`.
 
 ## Automate it
@@ -136,8 +154,14 @@ if there are requirements not judged. The JSON report has the same in `has_not_m
 Everything in the pages is also in a JSON API, so that another project can drive the login pages
 of its IdP with its own browser automation.
 
+No report is open when the suite starts. The first attempt makes a new one, so an automated run always
+starts clean unless it continues a saved report.
+
 | Request | Use |
 |---|---|
+| `GET /api/reports` | List the saved reports, the newest first: `id`, `idp`, `created`, `updated`, `done` of `scenarios`, `open` and, if it cannot continue, `problem` |
+| `POST /api/reports` | Make a new report and open it |
+| `POST /api/reports/{id}/continue` | Open a saved report. 409 if it cannot continue |
 | `GET /api/scenarios` | List the scenarios, with the declarations each one lacks |
 | `GET /api/scenarios/{id}` | One scenario and its result so far |
 | `POST /api/scenarios/{id}/attempts` | Start a scenario. Returns its exchanges |
@@ -145,8 +169,10 @@ of its IdP with its own browser automation.
 | `POST /api/exchanges/{id}/answers` | Answer the questions |
 | `POST /api/exchanges/{id}/restart` | Forget the request of an exchange that is still waiting |
 | `GET /api/report` | The report so far, with `has_not_met` and `summary` |
-| `POST /api/report` | Write the report files now. Returns their paths, `has_not_met` and `summary` |
-| `POST /api/reset` | Forget all the attempts. It does not write the report first |
+| `POST /api/report` | Write the report files now. Returns their paths, `has_not_met` and `summary`. 409 if no report is open |
+| `POST /api/reset` | Delete all the attempts of the open report, also from its saved file. It does not write the report first |
+
+An exchange of a saved report that is not open answers 409 until the report continues.
 
 For each exchange, in order:
 
@@ -177,7 +203,7 @@ For each exchange, in order:
    service is `"way_out": false`.
 
 The API gives the result at any time, so there is no need for the exit code. Stopping the suite with
-SIGTERM also writes the report.
+SIGTERM also writes the open report.
 
 ## Docker
 
@@ -186,7 +212,8 @@ docker build -t refeds-mfa-conformance .
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8642:8642 -v "$PWD/data:/data" refeds-mfa-conformance
 ```
 
-`data/` holds `config.json`, with `listen` set to `0.0.0.0:8642`. The image runs with
+`data/` holds `config.json`, with `listen` set to `0.0.0.0:8642`, and the saved reports in
+`data/runs/`, which outlive the container. The image runs with
 `-allow-remote`, so publish the port only on `127.0.0.1`.
 
 ## Development
