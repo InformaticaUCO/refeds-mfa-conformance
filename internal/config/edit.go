@@ -51,7 +51,7 @@ func (c *Config) Save(e Edited) (undo func() error, err error) {
 		f.IdPMetadata, f.IdPEntityID = e.Source, e.IdPEntityID
 		if e.Source == "" {
 			f.IdPMetadata = UploadedMetadata
-			u, err := replace(filepath.Join(filepath.Dir(c.path), UploadedMetadata), e.Upload)
+			u, err := replace(filepath.Join(c.Dir(), UploadedMetadata), e.Upload)
 			if err != nil {
 				return nil, err
 			}

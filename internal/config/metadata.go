@@ -19,6 +19,9 @@ import (
 
 var fetchTimeout = 30 * time.Second
 
+// ErrNoEntity means that the entity ID is not in the metadata, or is not that of an IdP.
+var ErrNoEntity = errors.New("not an IdP of the metadata")
+
 // SeveralError says that the metadata has several IdPs, so one has to be chosen.
 type SeveralError struct{ IdPs []string }
 
@@ -37,7 +40,10 @@ func ParseMetadata(b []byte, entityID string) (*saml.EntityDescriptor, error) {
 	}
 	if err == nil {
 		if len(e.IDPSSODescriptors) == 0 {
-			return nil, errors.New("this entity is not an IdP")
+			if entityID != "" {
+				return nil, fmt.Errorf("%q: %w", entityID, ErrNoEntity)
+			}
+			return nil, errors.New("the metadata is not of an IdP")
 		}
 		return e, nil
 	}
@@ -48,7 +54,7 @@ func ParseMetadata(b []byte, entityID string) (*saml.EntityDescriptor, error) {
 	case len(ids) == 0:
 		return nil, errors.New("the metadata has no IdP")
 	case entityID != "":
-		return nil, fmt.Errorf("the metadata has no entity %q", entityID)
+		return nil, fmt.Errorf("%q: %w", entityID, ErrNoEntity)
 	case len(ids) > 1:
 		return nil, &SeveralError{IdPs: ids}
 	}

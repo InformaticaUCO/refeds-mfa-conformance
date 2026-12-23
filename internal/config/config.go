@@ -173,13 +173,21 @@ func (c *Config) RawMetadata(ctx context.Context) ([]byte, error) {
 	if isURL(c.IdPMetadata) {
 		return Fetch(ctx, c.IdPMetadata)
 	}
-	f, err := os.Open(c.IdPMetadata)
+	return ReadMetadata(c.IdPMetadata)
+}
+
+// ReadMetadata reads a file of metadata, with the same size limit as an address.
+func ReadMetadata(path string) ([]byte, error) {
+	f, err := os.Open(path) //nolint:gosec // the operator names the file
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	return readAll(f)
 }
+
+// Dir is the directory of the configuration file.
+func (c *Config) Dir() string { return filepath.Dir(c.path) }
 
 // KeyPair reads the key and the certificate of the SP, or makes them if neither file exists.
 func (c *Config) KeyPair() (*rsa.PrivateKey, *x509.Certificate, error) {

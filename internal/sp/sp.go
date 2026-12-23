@@ -132,6 +132,9 @@ func (s *SP) IdPDescriptor() *saml.EntityDescriptor { return s.options.IdP }
 // IdPMetadata has only the IdP, even if it came with others.
 func (s *SP) IdPMetadata() []byte { return s.idpXML }
 
+// Signs says that the requests are signed, whoever asked for it.
+func (s *SP) Signs() bool { return s.sign }
+
 // SignRequests says that the operator asked for signed requests. The IdP may ask for them too.
 func (s *SP) SignRequests() bool { return s.options.SignRequests }
 

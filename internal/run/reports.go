@@ -75,11 +75,14 @@ func (rs *Reports) Last() Setup {
 	return rs.last
 }
 
-// Configure changes the setup of new reports and of the open one. A report never changes its IdP, so for another one it closes and Configure
-// returns its ID. If the change cannot be saved in the report, nothing changes.
-func (rs *Reports) Configure(s Setup) (closed string, err error) {
+// Configure changes the setup of new reports and of the open one, which has to be still the one that Setup returned. A report never changes
+// its IdP, so for another one it closes and Configure returns its ID. If the change cannot be saved in the report, nothing changes.
+func (rs *Reports) Configure(s Setup, open string) (closed string, err error) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
+	if now := rs.openID(); now != open {
+		return "", fmt.Errorf("another report was opened meanwhile; try again: %w", ErrState)
+	}
 	var r *Run
 	switch old := rs.open; {
 	case old == nil:
@@ -97,6 +100,13 @@ func (rs *Reports) Configure(s Setup) (closed string, err error) {
 	rs.last = s
 	rs.change(r)
 	return closed, nil
+}
+
+func (rs *Reports) openID() string {
+	if rs.open == nil {
+		return ""
+	}
+	return rs.open.id
 }
 
 // With calls f with the open report if it has the exchange, and again if the configuration changes meanwhile.

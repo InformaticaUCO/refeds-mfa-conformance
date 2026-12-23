@@ -378,7 +378,7 @@ func TestChangeSettings(t *testing.T) {
 	file := filepath.Join(dir, r.ID()+".json")
 	ran := func(s suite.Settings) (out string) {
 		t.Helper()
-		if closed, err := rs.Configure(setupOf(t, s, idp, entity, acs)); err != nil || closed != "" {
+		if closed, err := configure(rs, setupOf(t, s, idp, entity, acs)); err != nil || closed != "" {
 			t.Fatalf("%q %v", closed, err)
 		}
 		r, open := rs.Current()

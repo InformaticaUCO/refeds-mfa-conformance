@@ -24,6 +24,28 @@ func newOtherIdP() *fakeidp.IdP {
 	return idp
 }
 
+func configure(rs *Reports, s Setup) (string, error) {
+	_, open := rs.Setup()
+	return rs.Configure(s, open)
+}
+
+func TestConfigureAReportThatIsNoLongerOpen(t *testing.T) {
+	idp := newIdP()
+	rs := reports(t, t.TempDir(), minute, idp, entity, acs)
+	setup, open := rs.Setup()
+	r, err := rs.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup.Settings.Tolerance = time.Second
+	if _, err := rs.Configure(setup, open); !errors.Is(err, ErrState) {
+		t.Errorf("%v", err)
+	}
+	if now, _ := rs.Current(); now != r || now.Settings().Tolerance != time.Minute {
+		t.Error("the report changed")
+	}
+}
+
 // Each report goes on with its own IdP, whatever the last configuration is.
 func TestReportsOfTwoIdPs(t *testing.T) {
 	a, b, dir := newIdP(), newOtherIdP(), t.TempDir()
@@ -35,7 +57,7 @@ func TestReportsOfTwoIdPs(t *testing.T) {
 	drive(t, first, a, "S-04", tester{})
 	second := setupOf(t, suite.Settings{Declarations: noPHR, Tolerance: 30 * time.Second}, b, entity, acs)
 	second.Source = "https://other.example.org/metadata"
-	if closed, err := rs.Configure(second); err != nil || closed != first.ID() {
+	if closed, err := configure(rs, second); err != nil || closed != first.ID() {
 		t.Fatalf("%q %v", closed, err)
 	}
 	if r, open := rs.Current(); open || r.Report().IdP != otherIdP {
@@ -97,7 +119,7 @@ func TestNotConfigured(t *testing.T) {
 	if r, open := rs.Current(); open || r.Report().IdP != "" {
 		t.Error("there is an IdP")
 	}
-	if _, err := rs.Configure(setupOf(t, minute, idp, entity, acs)); err != nil {
+	if _, err := configure(rs, setupOf(t, minute, idp, entity, acs)); err != nil {
 		t.Fatal(err)
 	}
 	r, _, err := rs.Start("S-04")
@@ -123,7 +145,7 @@ func TestConfigureThatCannotBeSaved(t *testing.T) {
 	if err := os.WriteFile(dir, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rs.Configure(setupOf(t, suite.Settings{Declarations: onlyPH, Tolerance: time.Second}, idp, entity, acs)); err == nil {
+	if _, err := configure(rs, setupOf(t, suite.Settings{Declarations: onlyPH, Tolerance: time.Second}, idp, entity, acs)); err == nil {
 		t.Fatal("saved")
 	}
 	if err := os.Remove(dir); err != nil {
@@ -200,7 +222,7 @@ func TestConfigureWhileReading(t *testing.T) {
 	read, changed := r.read, false
 	r.read = func(encoded, requestID string, now time.Time) *suite.Observation {
 		changed = true
-		if _, err := rs.Configure(setupOf(t, suite.Settings{Declarations: all, Tolerance: time.Second}, idp, entity, acs)); err != nil {
+		if _, err := configure(rs, setupOf(t, suite.Settings{Declarations: all, Tolerance: time.Second}, idp, entity, acs)); err != nil {
 			t.Error(err)
 		}
 		return read(encoded, requestID, now)
@@ -237,7 +259,7 @@ func TestConfigureDuringRequests(t *testing.T) {
 			}
 		})
 	}
-	do(func(i int) error { _, err := rs.Configure(setups[i%2]); return err })
+	do(func(i int) error { _, err := configure(rs, setups[i%2]); return err })
 	do(func(int) error {
 		_, a, err := rs.Start("S-06") // in both declarations
 		if err != nil {
