@@ -543,3 +543,27 @@ func TestManualAnswers(t *testing.T) {
 		}
 	}
 }
+
+func TestReportExplainsWhatAScenarioLeftOut(t *testing.T) {
+	o := assertion(at(0, 0), GeneralID)
+	o.IssueInstant = at(0, time.Hour)
+	r := reportOf(minute.Declarations, &Attempt{Scenario: "S-03", Exchanges: []*Exchange{{Request: General, Sent: at(0, 0), Received: at(0, time.Second), Response: o, Answers: &Answers{Asked: gen, Completed: gen}}}})
+	if !slices.ContainsFunc(entryIn(r, "R-4.2.4-a").Verdicts, func(v Verdict) bool {
+		return v.Scenario == "S-03" && v.Outcome == NotJudged && strings.Contains(v.Reason, "clock")
+	}) {
+		t.Error("S-03 ran, but the report does not say why it did not judge the time")
+	}
+}
+
+func TestReasonsOfTheAnswerRules(t *testing.T) {
+	for want, o := range map[string]*Observation{
+		"nothing: the user was left stranded":         nil,
+		"an error (" + other + ", )":                  errorWith(GeneralID),
+		`Success with ["` + passOnly + `"]`:           assertion(at(0, 0), passOnly),
+		`other values asserted: ["` + passOnly + `"]`: assertion(at(0, 0), GeneralID, passOnly),
+	} {
+		if v := byRule(play(t, "S-03", turn{gen, gen, o, 0, 0}), "X-1"); len(v) != 1 || !strings.HasSuffix(v[0].Reason, want) {
+			t.Errorf("%+v, want %q", v, want)
+		}
+	}
+}
