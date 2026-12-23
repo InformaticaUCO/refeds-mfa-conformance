@@ -45,7 +45,7 @@ var pages = template.Must(template.New("").Funcs(template.FuncMap{
 	"join":    func(s any) string { return strings.Trim(fmt.Sprint(s), "[]") },
 	"factors": func() []suite.Factor { return suite.Factors },
 	"has":     func(fs []suite.Factor, f suite.Factor) bool { return slices.Contains(fs, f) },
-}).ParseFS(files, "templates/*.html"))
+}).Funcs(viewFuncs).ParseFS(files, "templates/*.html"))
 
 // Save writes the report files and returns their paths.
 type Save func(*suite.Report) ([]string, error)
@@ -223,11 +223,6 @@ func (h *server) message(w http.ResponseWriter, code int, title, text, scenario 
 	render(w, code, "message.html", map[string]string{"Title": title, "Text": text, "Scenario": scenario})
 }
 
-// WriteReport writes the readable report.
-func WriteReport(w io.Writer, r *suite.Report) error {
-	return pages.ExecuteTemplate(w, "report.html", r)
-}
-
 func (h *server) index(w http.ResponseWriter, _ *http.Request) {
 	saved, err := h.reports.List()
 	if err != nil {
@@ -256,7 +251,8 @@ func (h *server) continueReport(w http.ResponseWriter, r *http.Request) {
 
 func (h *server) report(w http.ResponseWriter, _ *http.Request) {
 	current, _ := h.reports.Current()
-	render(w, http.StatusOK, "report.html", current.Report())
+	w.Header().Set("Content-Security-Policy", reportCSP)
+	render(w, http.StatusOK, "report.html", newReportView(current.Report()))
 }
 
 func (h *server) startURL(id string) string { return h.base.JoinPath("start", id).String() }

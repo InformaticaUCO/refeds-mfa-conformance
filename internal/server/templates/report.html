@@ -1,33 +1,116 @@
-{{template "head" "Report"}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{reportPolicy}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report · REFEDS MFA conformance</title>
+<style>
+{{css "base.css"}}{{css "report.css"}}</style>
+</head>
+<body>
+<main>
+<header>
 <h1>REFEDS MFA Profile v2.0: report</h1>
-<p class="box">{{.Disclaimer}}</p>
-<p>IdP: <code>{{.IdP}}</code>. Generated: {{time .Generated}}. Clock tolerance: {{.Tolerance}}.</p>
-<p>Declared: D-1 General MFA {{.Declarations.General}}, D-2 Phishing-Resistant MFA {{.Declarations.PHR}}, D-3 skips the second factor on a remembered device {{.Declarations.RememberDevice}}, D-4 user G {{.Declarations.UserG}}, D-5 user P {{.Declarations.UserP}}, D-6 user P with General MFA {{.Declarations.UserPGeneral}}.</p>
-{{template "summary" .}}
-<h2>Requirements</h2>
-<table>
-<tr><th>Entry</th><th>Level</th><th>Outcome</th><th>Scenarios</th></tr>
-{{range .Entries}}<tr><td>{{.ID}}<br><small>{{.Text}}</small></td><td>{{.Level}}</td><td>{{template "outcome" .Outcome}}</td>
-<td>{{range .Verdicts}}<div>{{.Scenario}}{{if and .Rule (ne .Rule .Scenario)}} {{.Rule}}{{end}}: {{template "outcome" .Outcome}}{{if .Unsigned}} (unsigned message){{end}}. {{.Reason}}</div>{{end}}{{range .Answers}}<div>{{.}}</div>{{end}}</td></tr>
-{{end}}</table>
+<p class="about"><span>IdP <code>{{.IdP}}</code></span> <span>Generated {{template "time" .Generated}}</span></p>
+</header>
 
+<section class="headline {{slug .Headline.Tone}}" aria-labelledby="headline">
+<h2 id="headline">{{icon .Headline.Tone}}<span>{{.Headline.Title}}</span></h2>
+{{with .Headline.Details}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+</section>
+{{range .Warnings}}<p class="bad">{{.}}</p>
+{{end}}
+{{with .Bar}}<div class="bar" aria-hidden="true">{{range .}}<span class="{{slug .Outcome}}" style="flex-grow: {{len .Entries}}"></span>{{end}}</div>{{end}}
+<ul class="counts" aria-label="Requirements by outcome">
+{{range .Counts}}<li><a class="count {{slug .Outcome}}" href="#{{slug .Outcome}}" data-filter="{{slug .Outcome}}">{{icon .Outcome}}<b>{{len .Entries}}</b> {{.Outcome}}</a></li>
+{{end}}</ul>
+<p class="disclaimer">{{.Disclaimer}}</p>
+
+<form class="tools" role="search" hidden>
+<label class="search">Search <input type="search" name="q" autocomplete="off" placeholder="ID, text, reason or XML"></label>
+<label>Order <select name="order"><option value="severity">by severity</option><option value="profile">as in the profile</option></select></label>
+<button type="button" data-fold="open">Expand all</button>
+<button type="button" data-fold="close">Collapse all</button>
+<button type="button" data-clear disabled>Clear filters</button>
+<output class="status"></output>
+</form>
+
+<h2>Requirements</h2>
+{{range .Groups}}<section class="group" id="{{slug .Outcome}}">
+<h3 class="{{slug .Outcome}}">{{icon .Outcome}}<span>{{.Outcome}}</span> <small>{{len .Entries}}</small></h3>
+<p class="meaning">{{.Meaning}}</p>
+<ol class="rows">
+{{range .Entries}}{{template "entry" .}}{{end}}</ol>
+</section>
+{{end}}<section class="group" data-by-profile hidden><ol class="rows"></ol></section>
+{{with .Manual}}{{if .Entries}}<section class="group" id="manual">
+<h2>Manual checks <small>{{len .Entries}}</small></h2>
+<p class="meaning">{{.Meaning}}</p>
+<ol class="rows checklist">
+{{range .Entries}}{{template "entry" .}}{{end}}</ol>
+</section>
+{{end}}{{end}}
 <h2>Scenarios</h2>
-{{range .Scenarios}}
-<h3 id="{{.ID}}">{{.ID}} {{.Title}}</h3>
-{{if gt .Attempts 1}}<p>{{.Attempts}} attempts; this is the last.</p>{{end}}
-{{template "verdicts" .Verdicts}}
-{{range .NotJudged}}<p>Not judged: {{.}}</p>
-{{end}}{{range .Notes}}<p>{{.}}</p>
-{{end}}
-{{range .Exchanges}}{{if not .Sent.IsZero}}<details><summary>Request <code>{{.Request}}</code>{{if .ForceAuthn}} with <code>ForceAuthn</code>{{end}}, sent {{time .Sent}}, answered {{time .Received}}</summary>
-{{with .Answers}}<p>Asked for: {{join .Asked}}. Completed: {{join .Completed}}.{{if .Choice}} The user could choose.{{end}}</p>{{end}}
-{{with .Response}}<p>Status <code>{{.Status}}</code> <code>{{.SecondStatus}}</code>. {{if .Signed}}The Response is signed, so its status is too.{{else}}The Response is not signed: nothing proves its status.{{end}} IssueInstant {{time .IssueInstant}}.</p>
-{{if .Statements}}<table><tr><th>Assertion</th><th>Class</th><th>AuthnInstant</th></tr>
-{{range .Statements}}<tr><td>{{.Assertion}}</td><td>{{range .ClassRefs}}<code>{{.}}</code> {{end}}</td><td>{{.AuthnInstant}}</td></tr>
-{{end}}</table>{{end}}{{end}}
-<h4>Request</h4><pre>{{.RequestXML}}</pre>
-{{with .Response}}<h4>Response</h4><pre>{{.Raw}}</pre>{{end}}
-</details>{{end}}{{end}}
-{{end}}
+<ol class="rows scenarios">
+{{range .Scenarios}}{{template "scenario" .}}{{end}}</ol>
+<p class="empty" hidden>Nothing matches the filters.</p>
+
+<h2>Settings of the run</h2>
+<table class="settings">
+<tr><th scope="row">D-1</th><td>The IdP offers General MFA</td><td>{{template "yes" .Declarations.General}}</td></tr>
+<tr><th scope="row">D-2</th><td>The IdP offers Phishing-Resistant MFA</td><td>{{template "yes" .Declarations.PHR}}</td></tr>
+<tr><th scope="row">D-3</th><td>The IdP skips the second factor on a remembered device</td><td>{{template "yes" .Declarations.RememberDevice}}</td></tr>
+<tr><th scope="row">D-4</th><td>User G can complete General MFA</td><td>{{template "yes" .Declarations.UserG}}</td></tr>
+<tr><th scope="row">D-5</th><td>User P can complete Phishing-Resistant MFA</td><td>{{template "yes" .Declarations.UserP}}</td></tr>
+<tr><th scope="row">D-6</th><td>User P can also complete General MFA</td><td>{{template "yes" .Declarations.UserPGeneral}}</td></tr>
+<tr><th scope="row"></th><td>Clock tolerance</td><td>{{.Tolerance}}</td></tr>
+</table>
+</main>
+<script>{{reportScript}}</script>
 </body>
 </html>
+
+{{define "yes"}}{{if .}}Declared{{else}}<span class="no">Not declared</span>{{end}}{{end}}
+
+{{define "time"}}{{if .IsZero}}—{{else}}<time datetime="{{.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{time .}}</time>{{end}}{{end}}
+
+{{define "entry"}}<li class="row" data-outcomes="{{slug .Outcome}}" data-index="{{.Index}}">
+{{if or .Verdicts .Answers}}<details data-key="{{.ID}}"{{if .Open}} open{{end}}><summary>{{template "requirement" .}}</summary>
+<div class="body" id="{{.ID}}">
+{{if .Verdicts}}<ul class="verdicts">{{range .Verdicts}}<li><a href="#{{.Scenario}}">{{.Scenario}}</a> <span class="reason">{{.Reason}}{{if and .Rule (ne .Rule .Scenario)}} <span class="rule">Rule {{.Rule}}.</span>{{end}}{{if .Unsigned}} <strong class="flag">(unsigned message)</strong>{{end}}</span> {{template "outcome" .Outcome}}</li>
+{{end}}</ul>{{end}}{{if .Answers}}<ul class="answers">{{range .Answers}}<li>{{.}}</li>{{end}}</ul>{{end}}
+</div></details>{{else}}<div class="plain" id="{{.ID}}">{{template "requirement" .}}</div>{{end}}
+</li>
+{{end}}
+
+{{define "requirement"}}<code class="id">{{.ID}}</code> <span class="text">{{.Text}}</span> <span class="level">{{.Level}}</span> {{template "outcome" .Outcome}}{{end}}
+
+{{define "scenario"}}<li class="row" data-outcomes="{{range .Outcomes}}{{slug .Outcome}} {{end}}">
+<details data-key="{{.ID}}"><summary><code class="id">{{.ID}}</code> <span class="text">{{.Title}}{{if gt .Attempts 1}} <small>{{.Attempts}} attempts; this is the last</small>{{end}}</span> <span class="tallies">{{range .Outcomes}}<span class="o {{slug .Outcome}}">{{icon .Outcome}}{{if gt .N 1}}{{.N}} {{end}}{{.Outcome}}</span> {{end}}</span></summary>
+<div class="body" id="{{.ID}}">
+{{range .NotJudged}}<p>Not judged: {{.}}.</p>
+{{end}}{{range .Notes}}<p>{{.}}</p>
+{{end}}{{if .Verdicts}}<ul class="verdicts by-entry">{{range .Verdicts}}<li><a href="#{{.Entry}}">{{.Entry}}</a> <span class="reason">{{.Reason}}{{if and .Rule (ne .Rule .Scenario)}} <span class="rule">Rule {{.Rule}}.</span>{{end}}{{if .Unsigned}} <strong class="flag">(unsigned message)</strong>{{end}}</span> {{template "outcome" .Outcome}}</li>
+{{end}}</ul>{{end}}
+{{$id := .ID}}{{range $i, $x := .Exchanges}}{{if not .Sent.IsZero}}<section class="exchange">
+<h4>Exchange {{inc $i}}: request <code>{{.Request}}</code>{{if .ForceAuthn}} with <code>ForceAuthn</code>{{end}}</h4>
+<ol class="timeline">{{range timeline .}}<li><span class="offset">{{.Offset}}</span> <b>{{.Label}}</b> {{if .Text}}<code>{{.Text}}</code>{{else if not .Time.IsZero}}{{template "time" .Time}}{{end}}</li>
+{{end}}{{if not .Response}}<li><span class="offset">—</span> <b>No response</b></li>{{end}}</ol>
+{{with .Answers}}<p>Asked for: {{with .Asked}}{{list .}}{{else}}nothing{{end}}. Completed: {{with .Completed}}{{list .}}{{else}}nothing{{end}}.{{if .Choice}} The user could choose.{{end}}</p>
+{{end}}{{with .Response}}{{if .Refusal}}<p class="bad">Response refused: {{.Refusal}}.</p>
+{{end}}{{if .Status}}<p>Status <code>{{.Status}}</code>{{with .SecondStatus}} <code>{{.}}</code>{{end}}. {{if .Signed}}The Response is signed, so its status is too.{{else}}The Response is not signed: nothing proves its status.{{end}} IssueInstant {{template "time" .IssueInstant}}.</p>
+{{end}}{{if .Statements}}<table class="statements"><tr><th scope="col">Assertion</th><th scope="col">Class</th><th scope="col">AuthnInstant</th></tr>
+{{range .Statements}}<tr><td><code>{{.Assertion}}</code></td><td>{{range .ClassRefs}}<code>{{.}}</code> {{end}}</td><td><code>{{.AuthnInstant}}</code></td></tr>
+{{end}}</table>
+{{end}}{{end}}{{template "xml" (xml "Request" $id $i .RequestXML)}}
+{{with .Response}}{{template "xml" (xml "Response" $id $i .Raw)}}{{end}}
+</section>
+{{end}}{{end}}</div></details>
+</li>
+{{end}}
+
+{{define "xml"}}{{if .XML}}<details class="xml" data-key="{{.Key}}"><summary>{{.Name}} XML</summary>
+<button type="button" data-copy hidden>Copy the {{.Name}} XML</button>
+<pre tabindex="0" aria-label="{{.Name}} XML">
+{{exact .XML}}</pre></details>{{end}}{{end}}
