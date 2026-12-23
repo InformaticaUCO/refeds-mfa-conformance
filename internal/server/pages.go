@@ -91,6 +91,7 @@ func (h *server) report(w http.ResponseWriter, _ *http.Request) {
 	}
 	v := newReportView(current.Report())
 	v.Version, v.Policy = version, inMeta(liveReportCSP)
+	v.Checks.answerable(current.ID())
 	w.Header().Set("Content-Security-Policy", liveReportCSP)
 	render(w, http.StatusOK, "report.html", v)
 }

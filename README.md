@@ -32,7 +32,7 @@ instruction of each scenario.
 
 - The requirements of the profile that bind a SAML IdP and that an SP can observe.
 - Requirements that cannot be observed from outside, such as the independence of the
-  factors (§3.2), are listed for a manual check and never reported as met.
+  factors (§3.2), are questions for the operator (see [Manual checks](#manual-checks)) and never reported as met.
 - Out of scope: the requirements for SPs (§4.2.1) and the OpenID Connect binding (§4.4).
 
 A passed run shows that the IdP answered every scenario as the profile requires. It is
@@ -90,6 +90,8 @@ arrives before you continue its report, continue it and reload that page.
   or if its file is damaged or has a later version. The home page says why, and the file is left as it is.
 - The answers of an older report may lack whether the authenticator asked for a PIN, fingerprint or face, or where the
   pause of S-09 was. What depends on that is not judged until you answer in the page of the scenario. There is no need to repeat it.
+- The files of earlier versions open, and are saved in the current format at the first change. After that, an earlier version of the suite
+  refuses them, because it would lose the answers to the manual checks.
 - The files of the first version have no metadata, so they continue only while their IdP is the configured one.
 
 > The files hold personal data of the test users and whole SAML messages. Only their owner can read
@@ -164,10 +166,10 @@ The declarations decide which scenarios are available and which requirements are
 
 | Tab | Content |
 |---|---|
-| Summary | The overall state, the problems found, the most serious first, and what is still to be judged and how |
+| Summary | The overall state, what the operator declared that needs attention, the problems found, the most serious first, and what is still to be judged and how |
 | Requirements | The result of each requirement, with the scenarios behind it |
 | Scenarios | What each one tests, what happened and the messages as they were received |
-| Manual checks | What an SP cannot see |
+| Manual checks | What an SP cannot see, with the answers of the operator |
 | Settings | The declarations and the clock tolerance |
 
 A problem groups the results with the same cause, so one problem may affect several requirements. Open
@@ -186,8 +188,8 @@ Printing is always light.
 | Not judged | No result yet, with the reason. It is never a pass |
 | Met | Tested, and nothing against it was seen. If the requirement is only partly observable, that is all it says |
 | For information | A fact, neither good nor bad. In the JSON, `recorded` |
-| Not applicable | The IdP or the test users lack it, according to the declarations. Some manual checks can be so too |
-| Manual | The suite cannot see it: check it by other means |
+| Not applicable | The IdP or the test users lack it, according to the declarations. Manual checks can be so too |
+| Manual | The suite cannot see it: see [Manual checks](#manual-checks) |
 
 If several scenarios settle a requirement, the worst result counts. If a scenario is repeated,
 only the last attempt counts, and the report says how many there were.
@@ -199,6 +201,23 @@ IdP sent it.
 The exit code is 1 if something is not met in the open report, 2 if the suite could not run and 0
 otherwise, even if there are requirements not judged or no report is open. The JSON report has the same in `has_not_met` and
 `summary`.
+
+### Manual checks
+
+The report has 13 questions about what an SP cannot see, or 10 without Phishing-Resistant MFA and none without MFA. Each one says
+how to check it, with an example of “yes” and one of “no”. Answer them in the “Manual checks” tab of the report, while the suite runs:
+yes, no or do not know, with a note, which “no” requires. An answer can be changed or cleared, and is saved with the report. The files
+that the suite writes show the answers, read-only.
+
+- “Yes” means that the requirement is met. Only in R-3.2-a is either answer fine.
+- The answers are what the operator declares. They have their own colours and count, and change no result, nor the exit code.
+- A “no” to an obligation is shown at the top of the summary. A “no” to a recommendation is only mentioned there.
+- If a scenario shows that a “yes” is wrong, the report says so next to it.
+- R-3.4-a and R-3.5-c are not asked: they follow from other answers and from R-4.2.4.1-a. They are “no” if any of those is, and stay open
+  while any is missing or not known.
+- An answer to something that no longer applies is kept in the saved report, but not shown.
+
+> Do not write names of people in the notes, or details that you would not share with the report.
 
 ## Automate it
 
@@ -223,7 +242,9 @@ starts clean unless it continues a saved report.
 | `POST /api/exchanges/{id}/restart` | Forget the request of an exchange that is still waiting, and mark it as `restarted`. If the user had completed something, start the scenario again with a new profile instead: unless the IdP asks for everything again, a restarted exchange is not judged |
 | `GET /api/report` | The report so far, with `has_not_met` and `summary` |
 | `POST /api/report` | Write the report files now. Returns their paths, `has_not_met` and `summary`. 409 if no report is open |
-| `POST /api/reset` | Delete all the attempts of the open report, also from its saved file. It does not write the report first |
+| `POST /api/checks/{id}` | Answer a manual check of the open report, such as `R-3.1-a`: `{"answer": "no", "note": "…"}`, with `yes`, `no` or `unknown`. The note has at most 1000 characters, and `no` requires it |
+| `DELETE /api/checks/{id}` | Clear that answer |
+| `POST /api/reset` | Delete all the attempts of the open report, also from its saved file, but not the answers to the manual checks. It does not write the report first |
 
 An exchange of a saved report that is not open answers 409 until the report continues.
 
@@ -281,6 +302,11 @@ For each exchange, in order:
    To confirm the answers once a valid response has arrived, send them without `still_trying` and `way_out`.
    Those with either of them, sent before or after the response, are not judged: `GET /api/exchanges/{id}`
    then gives the state `received`, and `exchange.answers.still_trying` is `true`.
+
+In the JSON report, a manual check that is asked has its `question` and, once answered, `declared_by_operator`, with `answer`, `note`,
+`at` and the scenarios in `contradicted_by`. In the two that are not asked, it has `derived_from`, and no `answer` while it is open. The
+`declared_by_operator` of the whole report counts the answers: `yes`, `no`, `no_to_recommendation`, `for_information`, `unknown` and
+`unanswered`. The `outcome` of all of them is still `manual`, and `answers` still has what the tester answered in the scenarios.
 
 The API gives the result at any time, so there is no need for the exit code. Stopping the suite with
 SIGTERM also writes the open report.

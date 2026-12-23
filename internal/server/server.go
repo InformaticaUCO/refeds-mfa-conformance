@@ -80,6 +80,7 @@ func New(rs *run.Reports, c *configure.Configuration, base *url.URL, listen stri
 	mux.HandleFunc("GET /report.json", h.downloadJSON)
 	mux.HandleFunc("GET /events", h.events)
 	h.configurationRoutes(mux)
+	h.checkRoutes(mux)
 
 	mux.HandleFunc("GET /api/reports", h.apiReports)
 	mux.HandleFunc("POST /api/reports", h.apiNewReport)

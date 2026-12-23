@@ -37,6 +37,7 @@ type reportView struct {
 	Stuck        []entryView
 	Groups       []group // without the manual entries, first what needs attention
 	Manual       group
+	Checks       checks      // the manual entries, to answer
 	Requirements []entryView // of the groups
 	Scenarios    []scenarioWords
 	States       []tally  // of the scenarios
@@ -108,7 +109,7 @@ type scenarioResult struct {
 }
 
 func newReportView(r *suite.Report) *reportView {
-	v := &reportView{Report: r, Findings: newFindings(r), Policy: inMeta(savedCSP)}
+	v := &reportView{Report: r, Findings: newFindings(r), Checks: newChecks(r), Policy: inMeta(savedCSP)}
 	tell := v.teller()
 	view := func(i int, e suite.EntryReport) entryView {
 		out := entryView{EntryReport: e, requirementText: requirementTexts[e.ID], Index: i}

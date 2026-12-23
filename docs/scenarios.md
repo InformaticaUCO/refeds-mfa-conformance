@@ -6,6 +6,7 @@ those of [requirements.md](requirements.md).
 - [Outcomes](#outcomes)
 - [Declarations of the operator](#declarations-of-the-operator)
 - [Not applicable](#not-applicable)
+- [Manual checks](#manual-checks)
 - [Requests](#requests)
 - [Clocks](#clocks)
 - [Common checks](#common-checks)
@@ -22,7 +23,7 @@ those of [requirements.md](requirements.md).
 | Not met | A failure in an entry whose level, or effective level, is MUST or MUST NOT |
 | Departs from a recommendation | A failure in an entry whose level, or effective level, is SHOULD or SHOULD NOT |
 | Not applicable | See [Not applicable](#not-applicable) |
-| Manual | The 15 entries for a manual check, except those that the declarations rule out. The suite attaches the operator’s answers that bear on them (R-4.1-b, R-4.1-d, R-4.2.5-b, R-4.2.5-c), but gives no verdict |
+| Manual | The 15 entries for a manual check, except those that the declarations rule out. See [Manual checks](#manual-checks) |
 | Recorded | For information: the behaviour is allowed, or the catalogue decides not to judge it |
 
 **Not judged** is not an outcome but the state of an entry with no verdict yet: no scenario ran, the tester did not follow
@@ -136,6 +137,32 @@ leaves out. Such an attempt gives no results, but if it had one “not met”, t
 - R-4.2.5-a and R-4.3-f are not judged on an IdP without MFA: the only right answer to their request is an error.
 
 An IdP without MFA runs S-01, S-02, S-04, S-06, S-07 and S-21.
+
+## Manual checks
+
+The operator answers 13 of the 15: yes, no or not known, where yes means met. In R-3.2-a, a MAY, the answer is only noted. The answers
+are never an outcome, and change none. The suite attaches the answers of the tester that bear on them (R-4.1-b, R-4.1-d, R-4.2.5-b,
+R-4.2.5-c).
+
+The definitions are not asked but derived (A-16). They are “no” if any of their entries is, “yes” if all are, and otherwise open:
+
+| Entry | Derived from |
+|---|---|
+| R-3.4-a | R-3.1-a, R-3.2-b, R-3.2-c, R-3.2-d and the outcome of R-4.2.4.1-a |
+| R-3.5-c | R-3.4-a, R-3.5-a and R-3.5-b |
+
+The report warns that a “yes” is wrong only if the last attempt at a scenario shows it, with the strength performed known:
+
+| Entry | What shows it |
+|---|---|
+| R-3.1-a | An identifier with less than General MFA performed. Not on a remembered device (S-18, S-19) |
+| R-4.1-b | The General identifier with less than General MFA performed. Not on a remembered device (S-18, S-19) |
+| R-4.1-d | The Phishing-Resistant identifier with less than that performed |
+| R-4.2.4-c, R-4.2.4.3-a | In S-18, the time of an exchange in which nothing was asked for |
+| R-4.2.5-b | In S-17, `Success` to the forced request when the IdP did not ask for every factor of the strength requested (A-5) |
+| R-4.2.5-c | The same, with an identifier |
+
+A “no” is never contradicted: a scenario tries a single way in, and there may be others.
 
 ## Requests
 
