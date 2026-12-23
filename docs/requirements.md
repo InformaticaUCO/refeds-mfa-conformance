@@ -827,7 +827,7 @@ Sentences of sections 3 and 4 that create no obligation.
 ## Ambiguities
 
 Points where the text allows more than one reading, or two clauses clash. The order of the readings is not a
-preference. All have a **Decision** by the maintainer; A-5 leaves one point undecided.
+preference. All have a **Decision** by the maintainer.
 
 **Criterion**: ambiguities are decided by what the profile says and, where it is silent or allows two readings, by
 what the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0* (V1.0, 10 June 2026) says.
@@ -890,7 +890,7 @@ the case and the maintainer decides.
 - **Reason**: an SP that forces authentication wants to know that it has just happened, and the time is the only sign of it in the response. §4.2.4.4 only rules out moving the time because of passive reuse, which an authentication with all the factors is not. The guide (§3.1, “Honour authentication age”) takes for granted that the SP judges freshness by that time and asks for a new authentication if it is old.
 - **Check**: with forced authentication, the time is not earlier than the sending of the request.
 - **Level**: §4.2.5 is a SHOULD. An earlier time is reported as departing from a recommendation, not as a breach, as in A-4.
-- **Rule after a forced authentication**, and only then: the time that goes with an identifier is that of the first interactive step of the most recent set of factors that supports it. T0 holds only while some factor of the asserted MFA still dates from T0.
+- **Rule for later responses**, only after a forced authentication: the time that goes with an identifier is that of the first interactive step of the most recent set of factors that supports it. T0 holds only while some factor of the asserted MFA still dates from T0.
 - **Without forced authentication**: if the IdP asks for all the factors again at T1 on its own, the suite accepts both T0 (§4.2.4.2) and T1 and does not judge it.
 - **Later responses, full forced authentication**: if the forced authentication at T1 completed the strength asserted later, later responses carry T1, because all the factors date from T1.
 - **Later responses, partial forced authentication**: full MFA at T0. At T1, a forced authentication without a requested strength, with the password only: the response carries T1. At T2, a request for General MFA without forced authentication: the IdP reuses the session (§4.2.3.2) and the response carries T0, because the second factor dates from T0. T1 would make the MFA look more recent than it is. This is also a SHOULD.
@@ -928,7 +928,7 @@ the case and the maintainer decides.
 - **Reason**: an SP that does not ask for MFA should not cause behaviour that the user does not expect.
 - **Reason for the last case**: the SP asked for a new authentication, not for MFA, and gets it. The identifier is true for the session (§3.1), and the profile sets no limit on the age of the factors (§4.2.4). This is in line with A-12 and A-1.
 - **Limits**: a forced request that names a strength needs all the factors of that strength. The last case does not extend to the Phishing-Resistant identifier by means of a remembered device (A-1).
-- **Not decided**: the time in that response. The new factor dates from T1 and the second one from T0. A-3 gives T1 for the response to a forced request, but T0 by its rule for the time that goes with an identifier.
+- **Time in the last case**: T1, the time of the forced authentication, as A-3 sets for the response to a forced request. Later responses to requests without forced authentication carry T0 while some factor dates from T0 (A-3). The cost is that an SP that reads the identifier together with the time may take the whole MFA to date from T1. The IdP can avoid it by answering with another value, which also conforms (A-12).
 
 ### A-6
 
