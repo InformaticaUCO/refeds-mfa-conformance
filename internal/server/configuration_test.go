@@ -340,3 +340,52 @@ func TestConfigurationDuringRequests(t *testing.T) {
 		t.Errorf("attempts lost: %d", one.Result.Attempts)
 	}
 }
+
+// The form is for the report that was open when its page was made, even if another one opens while the form is being sent.
+func TestReportOpenedWhileTheFormArrives(t *testing.T) {
+	c := fresh(t, false)
+	c.send(url.Values{"clock_tolerance": {"30s"}}, string(c.idp.Metadata()))
+	c.post("/reports", nil)
+	_, page, _ := c.do(http.MethodGet, "/configuration", "", "")
+
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	_ = w.WriteField("report", hidden(t, page, "report"))
+	_ = w.WriteField("clock_tolerance", "10s")
+	_ = w.Close()
+	body := &lateBody{r: &b, before: func() { c.post("/reports", nil) }}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, c.base+"/configuration", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	req.Header.Set("Expect", "100-continue") // so the body is only sent once the server reads it
+	client := &http.Client{CheckRedirect: c.http.CheckRedirect, Transport: &http.Transport{ExpectContinueTimeout: time.Minute, DisableKeepAlives: true}}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	answer, _ := io.ReadAll(resp.Body)
+
+	var v configure.View
+	c.json(http.MethodGet, "/api/configuration", nil, &v)
+	if v.Tolerance != "30s" {
+		t.Errorf("the report opened meanwhile got the change: %s", v.Tolerance)
+	}
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(answer), "nothing was saved") || hidden(t, string(answer), "report") != v.Report {
+		t.Errorf("%d %s", resp.StatusCode, answer)
+	}
+}
+
+// lateBody does something before it is read.
+type lateBody struct {
+	r      io.Reader
+	once   sync.Once
+	before func()
+}
+
+func (b *lateBody) Read(p []byte) (int, error) {
+	b.once.Do(b.before)
+	return b.r.Read(p)
+}

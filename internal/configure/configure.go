@@ -47,6 +47,7 @@ func (e *InvalidError) Error() string {
 
 // Edit is a change. What is nil stays as it is. It has no paths, because a page could then write or read any file.
 type Edit struct {
+	Report       *string             `json:"-"`                // the open one that it is for, or run.ErrChanged. Nil for whichever is open
 	Metadata     *string             `json:"idp_metadata"`     // an address, which is fetched now
 	XML          *string             `json:"idp_metadata_xml"` // instead of an address
 	EntityID     *string             `json:"idp_entity_id"`    // needed if the metadata has several IdPs
@@ -161,6 +162,9 @@ func (c *Configuration) Apply(ctx context.Context, e Edit) (closed string, err e
 	c.changing.Lock()
 	defer c.changing.Unlock()
 	now, open := c.reports.Setup()
+	if e.Report != nil && *e.Report != open {
+		return "", run.ErrChanged
+	}
 	bad := &InvalidError{Fields: map[string]string{}}
 
 	next := now
