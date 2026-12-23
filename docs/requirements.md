@@ -360,9 +360,9 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: MUST
 - **Binds**: IdP
 - **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place. If no response arrives, the SP cannot tell whether returning one was reasonably possible.
-- **Precondition**: The SP requested only Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only.
+- **Precondition**: The SP requested only Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only, or a remembered device replaced the phishing-resistant factor.
 - **Scope**: In
-- **Ambiguities**: [A-7](#a-7), [A-9](#a-9), [A-19](#a-19)
+- **Ambiguities**: [A-1](#a-1), [A-7](#a-7), [A-9](#a-9), [A-19](#a-19)
 
 #### R-4.2.2.3-a
 
@@ -372,7 +372,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: MUST NOT
 - **Binds**: IdP
 - **Observable**: Partly. An identifier in the `<saml:AuthnContextClassRef>` of the assertion is visible. The bypass happens inside the IdP, and the SP cannot know of it.
-- **Precondition**: A factor was bypassed or omitted, and someone other than the SP knows it. For General MFA, a challenge skipped on a remembered device does not count (A-1). The clause does not depend on what the SP requested.
+- **Precondition**: A factor was bypassed or omitted, and someone other than the SP knows it. For General MFA, a challenge skipped on a remembered device does not count; for Phishing-Resistant MFA, one that replaced the phishing-resistant factor does (A-1). The clause does not depend on what the SP requested.
 - **Scope**: In
 - **Ambiguities**: [A-1](#a-1)
 
@@ -845,11 +845,14 @@ and the maintainer decides by the purpose of the profile.
 
 **Consequence**: The same response is a breach of a MUST NOT under the first reading and conforms under the second.
 
-**Entries**: R-4.2.2.1-a, R-4.2.2.1-d, R-4.2.2.3-a, R-4.2.4-b, R-4.2.4.4-a, R-4.2.5-b, R-4.2.5-c
+**Entries**: R-4.2.2.1-a, R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.2.3-a, R-4.2.4-b, R-4.2.4.4-a, R-4.2.5-b, R-4.2.5-c
 
-**Decision** (2026-12-23): Reading 2, for General MFA. An IdP that skips the second-factor challenge on a remembered device may assert the identifier, provided that the time does not move because of it (§4.2.4, §4.2.4.4). Asking for the factor again also conforms. The suite accepts both and records which one happened. **Still open**: whether this extends to Phishing-Resistant MFA. Source: Maintainer’s decision, based on the purpose of the profile; the guide does not cover the case.
+**Decision** (2026-12-23): Reading 2, for General MFA. An IdP that skips the second-factor challenge on a remembered device may assert the identifier. Asking for the factor again also conforms. The suite accepts both and records which one happened. It does not extend to Phishing-Resistant MFA: asserting that identifier when a remembered device replaced the phishing-resistant factor is a breach. Source: Maintainer’s decision, based on the purpose of the profile; the guide does not cover the case.
 
 - **Reason**: General MFA is meant to make a stolen or guessed password insufficient (§1.4). That holds on a remembered device, because someone who has only the password does not have the device. The example in §4.2.2.3, “fail open”, is a factor that is missing, not one that is remembered. §4.2.4.4 mentions “Remember me” among the rules that apply when asserting, and the profile sets no limit on the age of the factors (§4.2.4).
+- **Phishing-Resistant MFA**: §3.5 requires that the factor does not rely on anything a remote attacker could capture or replay, and a browser cookie, as defined in §2, is valid without additional cryptographic proof.
+- **Time**: it should not move because of the remembered device (§4.2.4, §4.2.4.4). This is a recommendation, not a condition to assert the identifier, in line with A-16.
+- **Against this reading**: the decision is debatable. §3.1 asks for two factors in the authentication of “the user’s current session”, and in a new session on a remembered device the user gives only one. §4.2.4 calls “Remember me” a “challenge bypass mechanism”, and §4.2.2.3 forbids asserting after “a bypass”. They do not rule it out: the profile neither limits the age of the factors nor defines when a session ends, and §4.2.4.4 treats “Remember me” as passive reuse, among the rules that apply when asserting.
 - **Limit**: with forced authentication the cookie does not replace the factor; §4.2.5 asks for user interaction in each one.
 - **Unchanged**: R-4.2.2.3-a still covers the omission of a factor without a remembered device.
 - **Reading 1** is stricter and always conforms: an IdP may refuse to assert the identifier on a remembered device.
