@@ -1,0 +1,36 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.}} · REFEDS MFA conformance</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 70rem; margin: 0 auto; padding: 1rem; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: .3rem .6rem; border-bottom: 1px solid #8886; }
+pre { overflow: auto; max-height: 24rem; padding: .6rem; border: 1px solid #8886; white-space: pre-wrap; overflow-wrap: anywhere; }
+code { overflow-wrap: anywhere; }
+fieldset { margin: .6rem 0; border: 1px solid #8886; }
+.o { font-weight: 600; white-space: nowrap; }
+.not-met { color: #c62828; }
+.departs-from-a-recommendation { color: #b26a00; }
+.met { color: #2e7d32; }
+.conforms-under-the-permissive-reading-of-A-1 { color: #1565c0; }
+.box { border-left: 4px solid #1565c0; padding: .2rem 1rem; }
+.bad { border-left: 4px solid #c62828; padding: .2rem 1rem; }
+</style>
+</head>
+<body>
+{{end}}
+
+{{define "outcome"}}<span class="o {{slug .}}">{{.}}</span>{{end}}
+
+{{define "verdicts"}}{{if .}}<table>
+<tr><th>Entry</th><th>Outcome</th><th>Rule</th><th>Reason</th></tr>
+{{range .}}<tr><td>{{.Entry}}</td><td>{{template "outcome" .Outcome}}{{if .Unsigned}} (unsigned message){{end}}</td><td>{{.Rule}}</td><td>{{.Reason}}</td></tr>
+{{end}}</table>{{end}}{{end}}
+
+{{define "summary"}}<p>{{range $o, $n := .Summary}}{{template "outcome" $o}}: {{$n}} · {{end}}{{if .HasNotMet}}<strong>Some requirements are not met.</strong>{{else}}No breach found in what was judged.{{end}}</p>
+{{range .Warnings}}<p class="bad">{{.}}</p>
+{{end}}{{end}}

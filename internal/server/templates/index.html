@@ -1,0 +1,15 @@
+{{template "head" "Scenarios"}}
+<h1>Scenarios</h1>
+<p>IdP under test: <code>{{.IdP}}</code>. SP metadata: <a href="/saml/metadata">/saml/metadata</a>. <a href="/report">Report</a> (<a href="/api/report">JSON</a>).</p>
+<p class="box">Use this page in one browser and sign in at the IdP in another, or in a private window. Close all the private windows before each scenario, so that it starts with no session.</p>
+{{template "summary" .}}
+<table>
+<tr><th>Scenario</th><th>Attempts</th><th>State</th></tr>
+{{range .Scenarios}}<tr>
+<td><a href="/scenarios/{{.ID}}">{{.ID}} {{.Title}}</a></td>
+<td>{{.Attempts}}</td>
+<td>{{if .Missing}}Needs {{join .Missing}}{{else if .NotJudged}}{{index .NotJudged 0}}{{else}}Judged{{end}}</td>
+</tr>
+{{end}}</table>
+</body>
+</html>

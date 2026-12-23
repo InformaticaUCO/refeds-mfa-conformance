@@ -1,0 +1,175 @@
+package suite
+
+import (
+	"fmt"
+	"slices"
+	"time"
+)
+
+// Disclaimer goes in every report.
+const Disclaimer = "This report shows how the IdP answered the scenarios that were run. It is not a certification, and REFEDS does not endorse this suite."
+
+// Attempt is one run of a scenario. The last one of each scenario is the one judged.
+type Attempt struct {
+	Scenario  string      `json:"scenario"`
+	Exchanges []*Exchange `json:"exchanges"`
+}
+
+// Report of a run.
+type Report struct {
+	Generated    time.Time        `json:"generated"`
+	Disclaimer   string           `json:"disclaimer"`
+	IdP          string           `json:"idp"`
+	Declarations Declarations     `json:"declarations"`
+	Tolerance    string           `json:"clock_tolerance"`
+	HasNotMet    bool             `json:"has_not_met"`
+	Summary      map[Outcome]int  `json:"summary"`
+	Warnings     []string         `json:"warnings"`
+	Entries      []EntryReport    `json:"entries"`
+	Scenarios    []ScenarioReport `json:"scenarios"`
+}
+
+// EntryReport is the outcome of an entry over all the scenarios.
+type EntryReport struct {
+	ID       string    `json:"id"`
+	Level    Level     `json:"level"`
+	Text     string    `json:"text"`
+	Outcome  Outcome   `json:"outcome"`
+	Verdicts []Verdict `json:"verdicts"`
+	Answers  []string  `json:"answers,omitempty"` // of the tester, for a manual check
+}
+
+// ScenarioReport is a scenario with its evidence.
+type ScenarioReport struct {
+	ID        string      `json:"id"`
+	Title     string      `json:"title"`
+	Missing   []string    `json:"missing_declarations,omitempty"`
+	Attempts  int         `json:"attempts"`
+	Verdicts  []Verdict   `json:"verdicts"`
+	NotJudged []string    `json:"not_judged,omitempty"` // reasons
+	Notes     []string    `json:"notes,omitempty"`
+	Exchanges []*Exchange `json:"exchanges,omitempty"`
+}
+
+// precedence of the outcomes when several scenarios settle the same entry.
+var precedence = []Outcome{NotMet, Departs, Permissive, Met, Recorded}
+
+// NewReport judges the last attempt of each scenario.
+func NewReport(c Settings, idp string, attempts []*Attempt, now time.Time) *Report {
+	r := &Report{
+		Generated: now.UTC(), Disclaimer: Disclaimer, IdP: idp, Declarations: c.Declarations, Tolerance: c.Tolerance.String(),
+		Summary: map[Outcome]int{}, Warnings: []string{}, Entries: []EntryReport{}, Scenarios: []ScenarioReport{},
+	}
+	last, count := map[string]*Attempt{}, map[string]int{}
+	for _, a := range attempts {
+		last[a.Scenario] = a
+		count[a.Scenario]++
+	}
+	byEntry := map[string][]Verdict{}
+	reasons := map[string][]Verdict{}
+	for _, s := range Scenarios {
+		s, missing := s.For(c.Declarations)
+		sr := ScenarioReport{ID: s.ID, Title: s.Title, Missing: missing, Attempts: count[s.ID], Verdicts: []Verdict{}}
+		if len(missing) > 0 {
+			sr.NotJudged = []string{fmt.Sprintf("needs the declarations %v", missing)}
+		} else {
+			var xs []*Exchange
+			if a := last[s.ID]; a != nil {
+				xs = a.Exchanges
+			}
+			res := s.Judge(c, xs)
+			sr.Verdicts, sr.NotJudged, sr.Notes, sr.Exchanges = append(sr.Verdicts, res.Verdicts...), res.Pending, res.Notes, xs
+		}
+		for _, v := range sr.Verdicts {
+			byEntry[v.Entry] = append(byEntry[v.Entry], v)
+		}
+		for _, e := range s.Covers {
+			if !slices.ContainsFunc(sr.Verdicts, func(v Verdict) bool { return v.Entry == e }) {
+				why := "the scenario ran, but nothing in it settled this entry"
+				if len(sr.NotJudged) > 0 {
+					why = sr.NotJudged[0]
+				}
+				reasons[e] = append(reasons[e], Verdict{Entry: e, Scenario: s.ID, Outcome: NotJudged, Reason: why})
+			}
+		}
+		r.Scenarios = append(r.Scenarios, sr)
+	}
+
+	d := r.contradictions()
+	for _, e := range Catalogue {
+		er := EntryReport{ID: e.ID, Level: e.Level, Text: e.Text, Verdicts: append([]Verdict{}, byEntry[e.ID]...)}
+		switch {
+		case e.Manual:
+			er.Outcome, er.Answers = Manual, r.manual(e.ID)
+		case !e.Applicable(d) && !failed(er.Verdicts):
+			er.Outcome, er.Verdicts = NotApplicable, []Verdict{}
+		default:
+			er.Outcome = worst(er.Verdicts)
+			er.Verdicts = append(er.Verdicts, reasons[e.ID]...)
+		}
+		r.Summary[er.Outcome]++
+		r.Entries = append(r.Entries, er)
+	}
+	r.HasNotMet = r.Summary[NotMet] > 0
+	return r
+}
+
+func failed(vs []Verdict) bool {
+	return slices.ContainsFunc(vs, func(v Verdict) bool { return v.Outcome == NotMet || v.Outcome == Departs })
+}
+
+func worst(vs []Verdict) Outcome {
+	for _, o := range precedence {
+		if slices.ContainsFunc(vs, func(v Verdict) bool { return v.Outcome == o }) {
+			return o
+		}
+	}
+	return NotJudged
+}
+
+// each calls f for every judged exchange, with all that was completed in its session so far.
+func (r *Report) each(f func(id string, x *exchange, done []Factor)) {
+	for _, s := range r.Scenarios {
+		var done []Factor
+		for _, x := range s.Exchanges {
+			if x.Answers != nil {
+				done = append(done, x.Answers.Completed...)
+			}
+			if x := (&exchange{Exchange: x}); x.unready() == "" {
+				f(s.ID, x, done)
+			}
+		}
+	}
+}
+
+// contradictions warns of identifiers that the declarations rule out, and returns the declarations corrected.
+func (r *Report) contradictions() Declarations {
+	d := r.Declarations
+	r.each(func(id string, x *exchange, _ []Factor) {
+		if x.has(PHRID) && !d.PHR {
+			d.PHR = true
+			r.Warnings = append(r.Warnings, id+": the IdP asserted the Phishing-Resistant identifier, but D-2 says that it does not offer it")
+		}
+		if x.has(GeneralID) && !anyMFA(d) {
+			d.General = true
+			r.Warnings = append(r.Warnings, id+": the IdP asserted the General identifier, but the declarations say that it offers no MFA")
+		}
+		if id == "S-18" && x.Request == General && (x.asked(SecondFactor) || x.asked(PHRFactor)) {
+			r.Warnings = append(r.Warnings, "S-18: D-3 did not hold: the IdP asked for the second factor. If the device was remembered, do not declare D-3, and R-4.2.4-b will not be applicable")
+		}
+	})
+	return d
+}
+
+// manual collects the answers of the tester that bear on a manual entry.
+func (r *Report) manual(entry string) (out []string) {
+	r.each(func(id string, x *exchange, done []Factor) {
+		if entry == "R-4.1-b" && x.has(GeneralID) || entry == "R-4.1-d" && x.has(PHRID) {
+			out = append(out, fmt.Sprintf("%s: identifier asserted after the user completed %v in the session", id, done))
+		}
+		if (entry == "R-4.2.5-b" || entry == "R-4.2.5-c") && x.ForceAuthn {
+			out = append(out, fmt.Sprintf("%s: the IdP asked for %v; the user completed %v", id, x.Answers.Asked, x.Answers.Completed))
+		}
+	})
+	return out
+}

@@ -1,0 +1,6 @@
+.git
+config.json
+sp-*.pem
+report
+data
+sp-metadata.xml

@@ -1,0 +1,6 @@
+{{template "head" .Title}}
+<h1>{{.Title}}</h1>
+<p>{{.Text}}</p>
+{{if .Scenario}}<p>Leave this browser open if the scenario has another exchange. The questions are in the page of <a href="/scenarios/{{.Scenario}}">{{.Scenario}}</a>.</p>{{end}}
+</body>
+</html>
