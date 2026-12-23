@@ -34,10 +34,10 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 |---|---|---|---|---|
 | MUST | 23 | 12 | 5 | 6 |
 | MUST NOT | 2 | 1 | 1 | 0 |
-| SHOULD | 15 | 5 | 4 | 6 |
+| SHOULD | 16 | 6 | 4 | 6 |
 | SHOULD NOT | 1 | 1 | 0 | 0 |
 | MAY | 2 | 1 | 1 | 0 |
-| Declarative | 17 | 8 | 6 | 3 |
+| Declarative | 16 | 7 | 6 | 3 |
 | **Total** | 60 | 28 | 17 | 15 |
 
 | Observable | Entries | In | Manual check | Out |
@@ -113,6 +113,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
+- **Ambiguities**: [A-17](#a-17)
 
 #### R-3.2-e
 
@@ -203,12 +204,13 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 > This identifier represents authentication performed in accordance with Section 3.4.
 
 - **Section**: 4.1
-- **Level**: Declarative
+- **Level**: Declarative (binding; decision on [A-18](#a-18))
 - **Binds**: IdP
 - **Observable**: No. The identifier is visible, but a true and a false claim look the same.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
+- **Ambiguities**: [A-18](#a-18)
 
 #### R-4.1-c
 
@@ -228,12 +230,13 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 > This identifier represents authentication performed in accordance with Section 3.5.
 
 - **Section**: 4.1
-- **Level**: Declarative
+- **Level**: Declarative (binding; decision on [A-18](#a-18))
 - **Binds**: IdP
 - **Observable**: No. The identifier is visible, but a true and a false claim look the same.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
+- **Ambiguities**: [A-18](#a-18)
 
 ### §4.2.1 SP/RP Request Requirements
 
@@ -444,7 +447,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 > this disqualifies setting the time of authentication based only on the presence of a browser cookie as a challenge bypass mechanism (e.g., “Remember me”).
 
 - **Section**: 4.2.4
-- **Level**: Declarative
+- **Level**: SHOULD (no keyword of its own; takes the level of R-4.2.4-a by the decision on [A-18](#a-18))
 - **Binds**: IdP
 - **Observable**: Partly. `AuthnInstant` is visible; that a cookie replaced a challenge is seen only by the user.
 - **Precondition**: The IdP offers such a feature, and it replaced a challenge in this authentication.
@@ -1075,9 +1078,11 @@ In §4.2.2.1, the bullet on Phishing-Resistant MFA says “only”. The bullet o
 
 **Consequence**: Decides whether the IdP may assert an identifier straight after enrolment. It also leaves open whether a second additional factor can be enrolled later with one factor.
 
-**Entries**: R-3.2-a, R-3.2-c, R-4.2.2.1-a
+**Entries**: R-3.2-a, R-3.2-c, R-3.2-d, R-4.2.2.1-a
 
 **Decision** (2026-12-23): Reading 1. A user who enrols their first additional factor during the request and uses it has completed General MFA: §3.2 allows that enrolment with a single factor, and the two factors used meet §3.1. “Initial” means the first enrolment; adding, replacing or recovering factors later requires independence. Source: the profile, §3.1 and §3.2.
+
+**Note** (not part of the decision): someone who has only the password could enrol a factor of their own, which is in tension with R-3.2-d. §3.2 expressly allows the enrolment; mitigating the risk is left to the manual check.
 
 ### A-18
 
@@ -1090,9 +1095,9 @@ Sections 3 and 4 are normative, and §3 adds “unless noted otherwise”. Some 
 
 **Consequence**: “Disqualifies” is either a prohibition or part of a SHOULD. The examples in the §3.2 guidance are either forbidden cases or illustrations.
 
-**Entries**: R-3.2-e, R-4.2.4-b, R-4.3-e, R-4.3-f, R-4.3-g
+**Entries**: R-3.2-e, R-4.1-b, R-4.1-d, R-4.2.4-b, R-4.3-e, R-4.3-f, R-4.3-g
 
-**Decision** (2026-12-23): Reading 2. A sentence without a keyword takes the level of the clause it explains, or has none. “Guidance” illustrates, and “are encouraged to” is a recommendation. Exception: “is signalled by means of” defines the binding and is binding. **Still open**: “disqualifies” (R-4.2.4-b). Source: the profile, §2 (levels as in RFC 2119).
+**Decision** (2026-12-23): Reading 2. A sentence without a keyword takes the level of the clause it explains, or has none. “Guidance” illustrates, and “are encouraged to” is a recommendation. “Disqualifies” explains the SHOULD before it (R-4.2.4-a): it is a SHOULD and binds the IdP. Two exceptions are binding because they define terms of the profile: “is signalled by means of” (§4.3, §4.4), which defines the binding, and “This identifier represents authentication performed in accordance with…” (§4.1), which defines what each identifier means. Asserting an identifier that is not true is therefore a breach of the profile. Source: the profile, §2 (levels as in RFC 2119).
 
 ### A-19
 
@@ -1211,4 +1216,4 @@ its level from elsewhere.
 | 32 | MUST | 4.4 | 270 | R-4.4-d |
 | 33 | MUST | 4.4 | 276 | R-4.4-g, R-4.4-h, R-4.4-i |
 
-The 17 declarative entries have no keyword of their own: R-3.2-e, R-3.4-a, R-3.5-c, R-4.1-a, R-4.1-b, R-4.1-c, R-4.1-d, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.4-b, R-4.3-a, R-4.3-e, R-4.3-f, R-4.3-g, R-4.4-a, R-4.4-e, R-4.4-f.
+These 17 entries have no keyword of their own: R-3.2-e, R-3.4-a, R-3.5-c, R-4.1-a, R-4.1-b, R-4.1-c, R-4.1-d, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.4-b, R-4.3-a, R-4.3-e, R-4.3-f, R-4.3-g, R-4.4-a, R-4.4-e, R-4.4-f.
