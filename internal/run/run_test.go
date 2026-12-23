@@ -886,7 +886,9 @@ func TestReset(t *testing.T) {
 	r, idp := setup(t, all)
 	drive(t, r, idp, "S-03", tester{})
 	id, _, redirect := begin(t, r, "S-03")
-	r.Reset()
+	if err := r.Reset(); err != nil {
+		t.Fatal(err)
+	}
 	if s := scenario(r.Report(), "S-03"); s.Attempts != 0 || len(s.Verdicts) > 0 {
 		t.Errorf("%+v", s)
 	}

@@ -455,7 +455,10 @@ func (h *server) apiSave(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *server) apiReset(w http.ResponseWriter, _ *http.Request) {
-	h.run.Reset()
+	if err := h.run.Reset(); err != nil {
+		apiFail(w, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
