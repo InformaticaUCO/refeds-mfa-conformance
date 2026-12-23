@@ -82,10 +82,14 @@ func newReportView(r *suite.Report) *reportView {
 		}
 	}
 	for _, s := range r.Scenarios {
-		s.Verdicts = worstFirst(s.Verdicts)
-		v.Scenarios = append(v.Scenarios, scenarioResult{s, tallies(s)})
+		v.Scenarios = append(v.Scenarios, newScenarioResult(s))
 	}
 	return v
+}
+
+func newScenarioResult(s suite.ScenarioReport) scenarioResult {
+	s.Verdicts = worstFirst(s.Verdicts)
+	return scenarioResult{s, tallies(s)}
 }
 
 // worstFirst sorts a copy: the report itself does not change.
