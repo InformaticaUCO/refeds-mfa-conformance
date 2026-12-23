@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="{{reportPolicy}}">
+<meta http-equiv="Content-Security-Policy" content="{{.Policy}}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Report · REFEDS MFA conformance</title>
 <style>
-{{css "base.css"}}{{css "report.css"}}</style>
+{{css "base.css"}}{{css "report.css"}}{{if .Version}}{{css "live.css"}}{{end}}</style>
 </head>
 <body>
-<main>
+<main{{if .Version}} data-version="{{.Version}}"{{end}}>
 <header>
-<h1>REFEDS MFA Profile v2.0: report</h1>
+{{if .Version}}<ul class="links"><li><a href="/">All the scenarios</a></li><li><a href="/report.html" download>Download report.html</a></li><li><a href="/report.json" download>Download report.json</a></li></ul>
+{{end}}<h1{{if .Version}} tabindex="-1"{{end}}>REFEDS MFA Profile v2.0: report</h1>
 <p class="about"><span>IdP <code>{{.IdP}}</code></span> <span>Generated {{template "time" .Generated}}</span></p>
 </header>
 
@@ -20,6 +21,7 @@
 {{with .Headline.Details}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </section>
 {{range .Warnings}}<p class="bad">{{.}}</p>
+{{end}}{{with .Stale}}<p class="box warn"><b>{{if eq (len .) 1}}An attempt no longer counts{{else}}{{len .}} attempts no longer count{{end}}</b>, because of a change in the declarations or the clock tolerance: {{range $i, $id := .}}{{if $i}}, {{end}}<a href="#{{$id}}">{{$id}}</a>{{end}}.</p>
 {{end}}
 {{with .Bar}}<div class="bar" aria-hidden="true">{{range .}}<span class="{{slug .Outcome}}" style="flex-grow: {{len .Entries}}"></span>{{end}}</div>{{end}}
 <ul class="counts" aria-label="Requirements by outcome">
@@ -68,17 +70,16 @@
 </table>
 </main>
 <script>{{reportScript}}</script>
-</body>
+{{if .Version}}{{template "live"}}
+{{end}}</body>
 </html>
 
 {{define "yes"}}{{if .}}Declared{{else}}<span class="no">Not declared</span>{{end}}{{end}}
 
-{{define "time"}}{{if .IsZero}}—{{else}}<time datetime="{{.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{time .}}</time>{{end}}{{end}}
-
 {{define "entry"}}<li class="row" data-outcomes="{{slug .Outcome}}" data-index="{{.Index}}">
 {{if or .Verdicts .Answers}}<details data-key="{{.ID}}"{{if .Open}} open{{end}}><summary>{{template "requirement" .}}</summary>
 <div class="body" id="{{.ID}}">
-{{if .Verdicts}}<ul class="verdicts">{{range .Verdicts}}<li><a href="#{{.Scenario}}">{{.Scenario}}</a> <span class="reason">{{.Reason}}{{if and .Rule (ne .Rule .Scenario)}} <span class="rule">Rule {{.Rule}}.</span>{{end}}{{if .Unsigned}} <strong class="flag">(unsigned message)</strong>{{end}}</span> {{template "outcome" .Outcome}}</li>
+{{if .Verdicts}}<ul class="verdicts">{{range .Verdicts}}<li><a href="#{{.Scenario}}">{{.Scenario}}</a> {{template "why" .}}</li>
 {{end}}</ul>{{end}}{{if .Answers}}<ul class="answers">{{range .Answers}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </div></details>{{else}}<div class="plain" id="{{.ID}}">{{template "requirement" .}}</div>{{end}}
 </li>
@@ -87,11 +88,11 @@
 {{define "requirement"}}<code class="id">{{.ID}}</code> <span class="text">{{.Text}}</span> <span class="level">{{.Level}}</span> {{template "outcome" .Outcome}}{{end}}
 
 {{define "scenario"}}<li class="row" data-outcomes="{{range .Outcomes}}{{slug .Outcome}} {{end}}">
-<details data-key="{{.ID}}"><summary><code class="id">{{.ID}}</code> <span class="text">{{.Title}}{{if gt .Attempts 1}} <small>{{.Attempts}} attempts; this is the last</small>{{end}}</span> <span class="tallies">{{range .Outcomes}}<span class="o {{slug .Outcome}}">{{icon .Outcome}}{{if gt .N 1}}{{.N}} {{end}}{{.Outcome}}</span> {{end}}</span></summary>
+<details data-key="{{.ID}}"><summary><code class="id">{{.ID}}</code> <span class="text">{{.Title}}{{if gt .Attempts 1}} <small>{{.Attempts}} attempts; this is the last</small>{{end}}{{if .Stale}} <strong class="flag">Its attempt no longer counts: {{if .Missing}}it needs {{join .Missing}}{{else}}repeat it{{end}}</strong>{{end}}</span> <span class="tallies">{{template "tallies" .Outcomes}}</span></summary>
 <div class="body" id="{{.ID}}">
 {{range .NotJudged}}<p>Not judged: {{.}}.</p>
 {{end}}{{range .Notes}}<p>{{.}}</p>
-{{end}}{{if .Verdicts}}<ul class="verdicts by-entry">{{range .Verdicts}}<li><a href="#{{.Entry}}">{{.Entry}}</a> <span class="reason">{{.Reason}}{{if and .Rule (ne .Rule .Scenario)}} <span class="rule">Rule {{.Rule}}.</span>{{end}}{{if .Unsigned}} <strong class="flag">(unsigned message)</strong>{{end}}</span> {{template "outcome" .Outcome}}</li>
+{{end}}{{if .Verdicts}}<ul class="verdicts by-entry">{{range .Verdicts}}<li><a href="#{{.Entry}}">{{.Entry}}</a> {{template "why" .}}</li>
 {{end}}</ul>{{end}}
 {{$id := .ID}}{{range $i, $x := .Exchanges}}{{if not .Sent.IsZero}}<section class="exchange">
 <h4>Exchange {{inc $i}}: request <code>{{.Request}}</code>{{if .ForceAuthn}} with <code>ForceAuthn</code>{{end}}</h4>

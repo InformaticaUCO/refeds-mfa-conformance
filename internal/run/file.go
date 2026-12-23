@@ -10,12 +10,15 @@ import (
 	"slices"
 	"time"
 
+	"github.com/crewjam/saml/samlsp"
+
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/atomicfile"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/sp"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
 )
 
-// version of the format of the files. A suite never touches those of another version.
-const version = 1
+// version of the format of the files. Version 1 can be read too. A suite never touches those of another version.
+const version = 2
 
 const extension = ".json"
 
@@ -31,6 +34,9 @@ type savedFile struct {
 	ACS          string             `json:"acs"`
 	Declarations suite.Declarations `json:"declarations"`
 	Tolerance    string             `json:"clock_tolerance"`
+	SignRequests bool               `json:"sign_requests"`
+	Source       string             `json:"idp_metadata,omitempty"` // address of the metadata, if it came from one
+	Metadata     string             `json:"idp_metadata_xml"`
 	Attempts     []*suite.Attempt   `json:"attempts"`
 }
 
@@ -45,8 +51,8 @@ func readFile(path string) (*savedFile, error) {
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, fmt.Errorf("the file is damaged: %w", err)
 	}
-	if v.Version != version {
-		return nil, fmt.Errorf("the file has version %d of the format, and this suite reads version %d", v.Version, version)
+	if v.Version != 1 && v.Version != version {
+		return nil, fmt.Errorf("the file has version %d of the format, and this suite reads up to version %d", v.Version, version)
 	}
 	f := &savedFile{}
 	if err := json.Unmarshal(b, f); err != nil {
@@ -69,38 +75,41 @@ func readFile(path string) (*savedFile, error) {
 	return f, nil
 }
 
-// writeFile replaces the file at once, so that there is always a whole one. Only the owner can read it: it holds personal data.
-func writeFile(path string, f *savedFile) (err error) {
+// writeFile replaces the file. Only the owner can read it: it holds personal data.
+func writeFile(path string, f *savedFile) error {
 	b, err := json.Marshal(f)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	t, err := os.CreateTemp(dir, ".*.tmp") // with mode 0600
-	if err != nil {
-		return err
+	return atomicfile.Write(path, b)
+}
+
+// setup of the report, on the SP of the current one. A file of version 1 has no metadata, so it needs that the current IdP is its own.
+func (f *savedFile) setup(current Setup) (Setup, error) {
+	tolerance, err := time.ParseDuration(f.Tolerance)
+	if err != nil || tolerance < 0 {
+		return Setup{}, errors.New("the file is damaged: the clock tolerance is not valid")
 	}
-	defer func() {
-		if err != nil {
-			_ = os.Remove(t.Name())
+	settings := suite.Settings{Declarations: f.Declarations, Tolerance: tolerance}
+	if f.Version == 1 {
+		if f.IdP != current.SP.IdP() {
+			return Setup{}, fmt.Errorf("it was saved by an earlier version, without the metadata of its IdP: configure %s to continue it", f.IdP)
 		}
-	}()
-	_, err = t.Write(b)
-	if err == nil {
-		err = t.Sync()
+		return Setup{Settings: settings, SP: current.SP, Source: current.Source}, nil
 	}
-	if err := errors.Join(err, t.Close()); err != nil {
-		return err
+	idp, err := samlsp.ParseMetadata([]byte(f.Metadata))
+	if err != nil {
+		return Setup{}, fmt.Errorf("the file is damaged: metadata of the IdP: %w", err)
 	}
-	if err := os.Rename(t.Name(), path); err != nil {
-		return err
+	if idp.EntityID != f.IdP {
+		return Setup{}, fmt.Errorf("the file is damaged: it is of the IdP %s, but has the metadata of %s", f.IdP, idp.EntityID)
 	}
-	if d, err := os.Open(dir); err == nil { //nolint:gosec // directory of the operator
-		_ = d.Sync() // not every system can, and the change is already in place
-		_ = d.Close()
+	s, err := current.SP.With(idp, f.SignRequests)
+	if err != nil {
+		return Setup{}, fmt.Errorf("the file is damaged: %w", err)
 	}
-	return nil
+	return Setup{Settings: settings, SP: s, Source: f.Source}, nil
 }

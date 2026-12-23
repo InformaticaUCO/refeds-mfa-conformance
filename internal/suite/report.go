@@ -49,6 +49,7 @@ type ScenarioReport struct {
 	NotJudged []string    `json:"not_judged,omitempty"` // reasons
 	Notes     []string    `json:"notes,omitempty"`
 	Exchanges []*Exchange `json:"exchanges,omitempty"`
+	Stale     bool        `json:"-"` // it was attempted, but the last attempt does not count with the current settings
 }
 
 // precedence of the outcomes when several scenarios settle the same entry.
@@ -65,7 +66,7 @@ func NewReport(c Settings, idp string, attempts []*Attempt, now time.Time) *Repo
 	for _, s := range Scenarios {
 		s, missing := s.For(c.Declarations)
 		last, count, stale := s.last(c, attempts)
-		sr := ScenarioReport{ID: s.ID, Title: s.Title, Missing: missing, Attempts: count, Verdicts: []Verdict{}}
+		sr := ScenarioReport{ID: s.ID, Title: s.Title, Missing: missing, Attempts: count, Verdicts: []Verdict{}, Stale: stale || last != nil && len(missing) > 0}
 		switch {
 		case len(missing) > 0:
 			sr.NotJudged = []string{fmt.Sprintf("needs the declarations %v", missing)}

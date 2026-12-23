@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/configure"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/run"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/sp"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
@@ -42,9 +43,8 @@ var pages = template.Must(template.New("").Funcs(template.FuncMap{
 		return t.UTC().Format("2006-01-02 15:04:05 UTC")
 	},
 	"inc":     func(i int) int { return i + 1 },
-	"join":    func(s any) string { return strings.Trim(fmt.Sprint(s), "[]") },
+	"join":    func(s []string) string { return strings.Join(s, ", ") },
 	"factors": func() []suite.Factor { return suite.Factors },
-	"has":     func(fs []suite.Factor, f suite.Factor) bool { return slices.Contains(fs, f) },
 }).Funcs(viewFuncs).ParseFS(files, "templates/*.html"))
 
 // Save writes the report files and returns their paths.
@@ -52,16 +52,18 @@ type Save func(*suite.Report) ([]string, error)
 
 type server struct {
 	reports *run.Reports
-	sp      *sp.SP
+	config  *configure.Configuration
 	base    *url.URL
+	boot    string // differs each time the suite starts
+	upload  keptUpload
 
 	saving sync.Mutex
 	save   Save
 }
 
 // New returns the handler of the suite.
-func New(rs *run.Reports, s *sp.SP, base *url.URL, listen string, save Save) http.Handler {
-	h := &server{reports: rs, sp: s, base: base, save: save}
+func New(rs *run.Reports, c *configure.Configuration, base *url.URL, listen string, save Save) http.Handler {
+	h := &server{reports: rs, config: c, base: base, boot: rand.Text(), save: save}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /saml/metadata", h.metadata)
 	mux.HandleFunc("GET /start/{id}", h.start)
@@ -74,6 +76,10 @@ func New(rs *run.Reports, s *sp.SP, base *url.URL, listen string, save Save) htt
 	mux.HandleFunc("POST /exchanges/{id}/answers", h.answerForm)
 	mux.HandleFunc("POST /exchanges/{id}/restart", h.restartForm)
 	mux.HandleFunc("GET /report", h.report)
+	mux.HandleFunc("GET /report.html", h.downloadHTML)
+	mux.HandleFunc("GET /report.json", h.downloadJSON)
+	mux.HandleFunc("GET /events", h.events)
+	h.configurationRoutes(mux)
 
 	mux.HandleFunc("GET /api/reports", h.apiReports)
 	mux.HandleFunc("POST /api/reports", h.apiNewReport)
@@ -113,7 +119,7 @@ func (h *server) guard(next http.Handler, listen string) http.Handler {
 }
 
 func (h *server) metadata(w http.ResponseWriter, _ *http.Request) {
-	b, err := h.sp.Metadata()
+	b, err := h.config.SPMetadata()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -128,12 +134,11 @@ func (h *server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	open, err := h.reports.Of(id)
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
-	req, err := open.Begin(id)
+	var req *sp.Request
+	err := h.reports.With(id, func(open *run.Run) (err error) {
+		req, err = open.Begin(id)
+		return err
+	})
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -175,11 +180,11 @@ func (h *server) acs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *server) receive(relayState, response string) (scenario, refusal string, err error) {
-	open, err := h.reports.Of(relayState)
-	if err != nil {
-		return "", "", err
-	}
-	return open.Receive(relayState, response)
+	err = h.reports.With(relayState, func(open *run.Run) (err error) {
+		scenario, refusal, err = open.Receive(relayState, response)
+		return err
+	})
+	return scenario, refusal, err
 }
 
 func status(err error) int {
@@ -191,6 +196,8 @@ func status(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, run.ErrState), errors.Is(err, run.ErrClosed):
 		return http.StatusConflict
+	case errors.Is(err, configure.ErrReadOnly):
+		return http.StatusForbidden
 	case errors.Is(err, run.ErrInput):
 		return http.StatusBadRequest
 	}
@@ -223,18 +230,13 @@ func (h *server) message(w http.ResponseWriter, code int, title, text, scenario 
 	render(w, code, "message.html", map[string]string{"Title": title, "Text": text, "Scenario": scenario})
 }
 
-func (h *server) index(w http.ResponseWriter, _ *http.Request) {
-	saved, err := h.reports.List()
-	if err != nil {
-		h.fail(w, err)
+func (h *server) newReport(w http.ResponseWriter, r *http.Request) {
+	_, err := h.reports.New()
+	if errors.Is(err, run.ErrNoIdP) {
+		http.Redirect(w, r, "/configuration", http.StatusSeeOther)
 		return
 	}
-	current, open := h.reports.Current()
-	render(w, http.StatusOK, "index.html", map[string]any{"Saved": saved, "Open": open, "ID": current.ID(), "Report": current.Report()})
-}
-
-func (h *server) newReport(w http.ResponseWriter, r *http.Request) {
-	if _, err := h.reports.New(); err != nil {
+	if err != nil {
 		h.fail(w, err)
 		return
 	}
@@ -249,12 +251,6 @@ func (h *server) continueReport(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (h *server) report(w http.ResponseWriter, _ *http.Request) {
-	current, _ := h.reports.Current()
-	w.Header().Set("Content-Security-Policy", reportCSP)
-	render(w, http.StatusOK, "report.html", newReportView(current.Report()))
-}
-
 func (h *server) startURL(id string) string { return h.base.JoinPath("start", id).String() }
 
 type exchangeView struct {
@@ -267,8 +263,6 @@ type exchangeView struct {
 	Pause      float64        `json:"pause_seconds,omitempty"` // between the two factors
 	Wait       float64        `json:"wait_seconds,omitempty"`  // since the previous response
 	NotBefore  *time.Time     `json:"not_before,omitempty"`    // known once there is a previous response
-
-	X *suite.Exchange `json:"-"`
 }
 
 func (h *server) view(r *run.Run, sc *suite.Scenario, i int, id string) (exchangeView, error) {
@@ -277,7 +271,7 @@ func (h *server) view(r *run.Run, sc *suite.Scenario, i int, id string) (exchang
 		return exchangeView{}, err
 	}
 	step := sc.Steps[i]
-	v := exchangeView{ID: id, StartURL: h.startURL(id), State: state(x), Request: x.Request, ForceAuthn: x.ForceAuthn, Complete: step.Do, X: x,
+	v := exchangeView{ID: id, StartURL: h.startURL(id), State: state(x), Request: x.Request, ForceAuthn: x.ForceAuthn, Complete: step.Do,
 		Wait: step.MinWait(r.Settings()).Seconds()}
 	if step.Pause {
 		v.Pause = r.Settings().Wait().Seconds()
@@ -322,28 +316,6 @@ func describe(settings suite.Settings, s *suite.Scenario) (*suite.Scenario, scen
 	}
 }
 
-func (h *server) scenario(w http.ResponseWriter, r *http.Request) {
-	found := suite.Find(r.PathValue("id"))
-	if found == nil {
-		h.fail(w, run.ErrNotFound)
-		return
-	}
-	current, _ := h.reports.Current()
-	sc, v := describe(current.Settings(), found)
-	rep := current.Report()
-	i := slices.IndexFunc(rep.Scenarios, func(s suite.ScenarioReport) bool { return s.ID == sc.ID })
-	var xs []exchangeView
-	for n, x := range rep.Scenarios[i].Exchanges {
-		e, err := h.view(current, sc, n, x.ID)
-		if err != nil {
-			h.fail(w, err)
-			return
-		}
-		xs = append(xs, e)
-	}
-	render(w, http.StatusOK, "scenario.html", map[string]any{"S": v, "Exchanges": xs, "Result": rep.Scenarios[i]})
-}
-
 func (h *server) newAttempt(w http.ResponseWriter, r *http.Request) {
 	_, a, err := h.reports.Start(r.PathValue("id"))
 	if err != nil {
@@ -354,19 +326,11 @@ func (h *server) newAttempt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *server) answer(id string, a suite.Answers) error {
-	open, err := h.reports.Of(id)
-	if err != nil {
-		return err
-	}
-	return open.Answer(id, a)
+	return h.reports.With(id, func(open *run.Run) error { return open.Answer(id, a) })
 }
 
 func (h *server) restart(id string) error {
-	open, err := h.reports.Of(id)
-	if err != nil {
-		return err
-	}
-	return open.Restart(id)
+	return h.reports.With(id, func(open *run.Run) error { return open.Restart(id) })
 }
 
 func (h *server) answerForm(w http.ResponseWriter, r *http.Request) {

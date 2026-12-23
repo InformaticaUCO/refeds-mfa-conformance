@@ -110,6 +110,7 @@ type IdP struct {
 	SignNothing    bool
 	Encrypt        *x509.Certificate
 	SPEntity, ACS  string
+	Entity         string // entity ID of this IdP
 	key            *rsa.PrivateKey
 	cert           *x509.Certificate
 	session        session
@@ -138,7 +139,7 @@ func Pair(cn string) (*rsa.PrivateKey, *x509.Certificate) {
 // New makes a conforming IdP.
 func New(clock *Clock, spEntity, acs string) *IdP {
 	keyOnce.Do(func() { theKey, theCert = Pair("idp") })
-	return &IdP{Clock: clock, SPEntity: spEntity, ACS: acs, key: theKey, cert: theCert}
+	return &IdP{Entity: EntityID, Clock: clock, SPEntity: spEntity, ACS: acs, key: theKey, cert: theCert}
 }
 
 // UseAnotherKey signs from now on with a key that is not in the metadata.
@@ -157,7 +158,7 @@ func (p *IdP) RenewCertificate() {
 // Metadata of the IdP.
 func (p *IdP) Metadata() []byte {
 	return fmt.Appendf(nil, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="%s"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" errorURL="https://idp.example.org/error"><KeyDescriptor use="signing"><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data><X509Certificate>%s</X509Certificate></X509Data></KeyInfo></KeyDescriptor><SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="%s"/></IDPSSODescriptor></EntityDescriptor>`,
-		EntityID, base64.StdEncoding.EncodeToString(p.cert.Raw), SSO)
+		p.Entity, base64.StdEncoding.EncodeToString(p.cert.Raw), SSO)
 }
 
 func (p *IdP) now() time.Time { return p.Clock.Now().Add(p.Offset) }
@@ -249,7 +250,7 @@ func (p *IdP) message(l *Login) string {
 		second = `<samlp:StatusCode Value="` + l.Second + `"/>`
 	}
 	check(doc.ReadFromString(fmt.Sprintf(`<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="r%d" Version="2.0" InResponseTo="%s" Destination="%s" IssueInstant="%s"><saml:Issuer>%s</saml:Issuer><samlp:Status><samlp:StatusCode Value="%s">%s</samlp:StatusCode></samlp:Status></samlp:Response>`,
-		p.n, l.RequestID, p.ACS, Stamp(now), EntityID, l.Status, second)))
+		p.n, l.RequestID, p.ACS, Stamp(now), p.Entity, l.Status, second)))
 	r := doc.Root()
 	if len(l.Statements) > 0 {
 		r.AddChild(p.assertion(l, now))
@@ -305,7 +306,7 @@ func (p *IdP) assertion(l *Login, now time.Time) *etree.Element {
 	}
 	d := etree.NewDocument()
 	check(d.ReadFromString(fmt.Sprintf(`<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="a%d" Version="2.0" IssueInstant="%s"><saml:Issuer>%s</saml:Issuer><saml:Subject><saml:NameID>user</saml:NameID><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="%s" Recipient="%s" NotOnOrAfter="%s"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="%s" NotOnOrAfter="%s"><saml:AudienceRestriction><saml:Audience>%s</saml:Audience></saml:AudienceRestriction></saml:Conditions>%s</saml:Assertion>`,
-		p.n, Stamp(now), EntityID, l.RequestID, p.ACS, Stamp(now.Add(5*time.Minute)), Stamp(now.Add(-time.Minute)), Stamp(now.Add(5*time.Minute)), p.SPEntity, sts)))
+		p.n, Stamp(now), p.Entity, l.RequestID, p.ACS, Stamp(now.Add(5*time.Minute)), Stamp(now.Add(-time.Minute)), Stamp(now.Add(5*time.Minute)), p.SPEntity, sts)))
 	return d.Root()
 }
 

@@ -17,12 +17,15 @@ import (
 // Run is the state of one report. It is safe for concurrent use.
 type Run struct {
 	id       string
+	created  time.Time
+	setup    Setup
 	settings suite.Settings
 	sp       *sp.SP
 	read     func(encoded, requestID string, now time.Time) *suite.Observation
 	idp      string
 	now      func() time.Time
 	save     func([]*suite.Attempt) error // nil: only in memory
+	changed  func()                       // after each change, with the lock held; nil if nobody has to know
 
 	mu       sync.Mutex
 	closed   bool
@@ -35,6 +38,7 @@ var (
 	ErrState    = errors.New("not possible now")
 	ErrInput    = errors.New("invalid answer")
 	ErrClosed   = errors.New("the report is not open")
+	ErrNoIdP    = fmt.Errorf("no IdP is configured yet, see /configuration: %w", ErrState)
 )
 
 // WaitError says that the scenario needs time between two exchanges.
@@ -71,6 +75,9 @@ func (r *Run) commit(attempts []*suite.Attempt) error {
 		}
 	}
 	r.attempts = attempts
+	if r.changed != nil {
+		r.changed()
+	}
 	return nil
 }
 
@@ -83,11 +90,18 @@ func (r *Run) replace(a *suite.Attempt, i int, x suite.Exchange) error {
 	return r.commit(as)
 }
 
-// close ends the changes, once those under way have ended.
+// close ends the changes, once those under way have ended. It can still be read.
 func (r *Run) close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = true
+}
+
+// reopen undoes close.
+func (r *Run) reopen() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = false
 }
 
 // Start begins a new attempt at a scenario; it replaces the previous one in the report.
@@ -126,11 +140,16 @@ func find(attempts []*suite.Attempt, id string) (*suite.Attempt, int) {
 	return nil, 0
 }
 
-// find returns an exchange that can be used, and the scenario it belongs to.
+// find returns an exchange that can be changed, and the scenario it belongs to.
 func (r *Run) find(id string) (*suite.Attempt, int, *suite.Scenario, error) {
 	if r.closed {
 		return nil, 0, nil, ErrClosed
 	}
+	return r.look(id)
+}
+
+// look also finds it in a report that is no longer open, which can still be read.
+func (r *Run) look(id string) (*suite.Attempt, int, *suite.Scenario, error) {
 	a, i := find(r.attempts, id)
 	if a == nil {
 		return nil, 0, nil, fmt.Errorf("exchange: %w", ErrNotFound)
@@ -289,7 +308,7 @@ func (r *Run) Answer(id string, in suite.Answers) error {
 func (r *Run) Exchange(id string) (x *suite.Exchange, notBefore time.Time, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a, i, sc, err := r.find(id)
+	a, i, sc, err := r.look(id)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -298,10 +317,12 @@ func (r *Run) Exchange(id string) (x *suite.Exchange, notBefore time.Time, err e
 }
 
 // Reset forgets every attempt.
-func (r *Run) Reset() error {
+func (r *Run) Reset() error { return r.replaceAll(nil) }
+
+func (r *Run) replaceAll(attempts []*suite.Attempt) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.commit(nil)
+	return r.commit(attempts)
 }
 
 // Report judges what there is so far.

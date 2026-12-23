@@ -17,11 +17,28 @@ var assets embed.FS
 //go:embed assets/report.js
 var reportJS string
 
-// reportCSP allows our script and no other. The saved report carries it in a <meta>, where frame-ancestors is not valid.
+//go:embed assets/live.js
+var liveJS string
+
+// The policies allow our scripts and no other. Only the live pages can connect, and only to the suite.
 var (
-	reportCSP     = strings.Replace(csp, "; ", "; script-src '"+scriptHash(reportJS)+"'; ", 1)
-	reportMetaCSP = strings.Replace(reportCSP, "; frame-ancestors 'none'", "", 1)
+	savedCSP      = allow(reportJS)
+	liveCSP       = allow(liveJS) + "; connect-src 'self'"
+	liveReportCSP = allow(reportJS, liveJS) + "; connect-src 'self'"
 )
+
+func allow(scripts ...string) string {
+	src := "script-src"
+	for _, js := range scripts {
+		src += " '" + scriptHash(js) + "'"
+	}
+	return strings.Replace(csp, "; ", "; "+src+"; ", 1)
+}
+
+// inMeta leaves out what a <meta> cannot have.
+func inMeta(policy string) string {
+	return strings.Replace(policy, "; frame-ancestors 'none'", "", 1)
+}
 
 func scriptHash(js string) string {
 	sum := sha256.Sum256([]byte(js))
@@ -38,8 +55,8 @@ var viewFuncs = template.FuncMap{
 	"timeline":     timeline,
 	"xml":          newXMLView,
 	"exact":        exact,
-	"reportPolicy": func() string { return reportMetaCSP },
 	"reportScript": func() template.JS { return template.JS(reportJS) }, //nolint:gosec // our own file, verbatim to match its hash
+	"liveScript":   func() template.JS { return template.JS(liveJS) },   //nolint:gosec // the same
 }
 
 func svg(paths string) template.HTML {

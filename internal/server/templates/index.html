@@ -1,28 +1,62 @@
-{{template "head" "Scenarios"}}
-<h1>{{if .Open}}Scenarios{{else}}Reports{{end}}</h1>
-<p>IdP under test: <code>{{.Report.IdP}}</code>. SP metadata: <a href="/saml/metadata">/saml/metadata</a>.{{if .Open}} <a href="/report">Report</a> (<a href="/api/report">JSON</a>).{{end}}</p>
-{{if .Open}}<p class="box">Use this page in one browser and sign in at the IdP in another, or in a private window. Close all the private windows before each scenario, so that it starts with no session.</p>
-{{template "summary" .Report}}
-<table>
-<tr><th>Scenario</th><th>Attempts</th><th>State</th></tr>
-{{range .Report.Scenarios}}<tr>
-<td><a href="/scenarios/{{.ID}}">{{.ID}} {{.Title}}</a></td>
-<td>{{.Attempts}}</td>
-<td>{{if .Missing}}Needs {{join .Missing}}{{else if .NotJudged}}{{index .NotJudged 0}}{{else}}Judged{{end}}</td>
-</tr>
-{{end}}</table>
-<h2>Reports</h2>{{end}}
-<form method="post" action="/reports"><button>New report</button></form>
-{{if .Saved}}<table>
-<tr><th>Saved report</th><th>IdP</th><th>Created</th><th>Last change</th><th>Scenarios done</th><th></th></tr>
-{{range .Saved}}<tr>
-<td>{{.ID}}</td>
-<td><code>{{.IdP}}</code></td>
-<td>{{time .Created}}</td>
-<td>{{time .Updated}}</td>
-<td>{{if .Problem}}—{{else}}{{.Done}} of {{.Scenarios}}{{end}}</td>
-<td>{{if .Problem}}Cannot continue: {{.Problem}}{{else if .Open}}Open{{else}}<form method="post" action="/reports/{{.ID}}/continue"><button>Continue</button></form>{{end}}</td>
-</tr>
-{{end}}</table>{{end}}
+{{template "live-head" "Scenarios"}}
+<main data-version="{{.Version}}">
+<h1 tabindex="-1">REFEDS MFA conformance</h1>
+<p class="about">{{if .Report.IdP}}IdP under test: <code>{{.Report.IdP}}</code>{{else}}No IdP yet: <a href="/configuration">set up the test</a>.{{end}}</p>
+<ul class="links">
+<li><a href="/configuration">Configuration</a></li>
+<li><a href="/saml/metadata">SP metadata</a></li>
+{{if .Open}}<li><a href="/report">Report</a></li>
+<li><a href="/report.html" download>Download report.html</a></li>
+<li><a href="/report.json" download>Download report.json</a></li>
+{{end}}</ul>
+{{if .Open}}
+<section class="panel" aria-labelledby="progress">
+<h2 id="progress">{{.Board.Done}} of {{.Board.Total}} scenarios done</h2>
+<progress max="{{.Board.Total}}" value="{{.Board.Done}}" aria-labelledby="progress"></progress>
+<p class="headline {{slug .Report.Headline.Tone}}">{{icon .Report.Headline.Tone}}<b>{{.Report.Headline.Title}}</b></p>
+<p class="tallies">{{range .Report.Counts}}<a class="o {{slug .Outcome}}" href="/report?outcome={{slug .Outcome}}">{{icon .Outcome}}{{len .Entries}} {{.Outcome}}</a> {{end}}</p>
+{{range .Report.Warnings}}<p class="bad">{{.}}</p>
+{{end}}</section>
+
+{{with .Next}}<section class="next" aria-labelledby="next">
+<h2 id="next">{{if .Due}}Go on with this scenario{{else}}Next scenario{{end}}</h2>
+<p><b>{{.ID}}</b> {{.Title}}{{if .Due}}: {{.Due}}{{end}}</p>
+<p><a class="button primary" href="/scenarios/{{.ID}}">{{if .Due}}Go on with {{.ID}}{{else}}Go to {{.ID}}{{end}}</a></p>
+<p class="hint">Follow the run here, and sign in at the IdP in another browser or a private window.</p>
+</section>
+{{else}}<p class="box">Every available scenario is done. See the <a href="/report">report</a>, with the checks that are left to you.</p>
+{{end}}
+<h2>Scenarios</h2>
+<ol class="scenarios">
+{{range .Board.Scenarios}}<li class="{{.Standing}}{{if .Stale}} stale{{end}}" id="{{.ID}}">
+<a href="/scenarios/{{.ID}}"><code>{{.ID}}</code> <span>{{.Title}}</span></a>
+<span class="state">{{template "standing" .}}</span>
+{{if eq .Standing "done" "automatic"}}<span class="tallies">{{template "tallies" .Outcomes}}</span>{{end}}
+</li>
+{{end}}</ol>
+{{end}}
+<section class="reports" aria-labelledby="reports">
+<h2 id="reports">Reports</h2>
+{{if not .Open}}<p>Make a new report{{if .Saved}}, or continue a saved one{{end}}. Every change is saved at once, so you can stop at any time.</p>
+{{end}}<form method="post" action="/reports"><button{{if not .Open}} class="primary"{{end}}>New report</button></form>
+{{if .Saved}}<ul class="saved">
+{{range .Saved}}<li{{if .Open}} class="open"{{end}}>
+<div><code>{{if .IdP}}{{.IdP}}{{else}}{{.ID}}{{end}}</code>
+<p>{{if .Problem}}Cannot continue: {{.Problem}}.{{else}}<b>{{.Done}} of {{.Scenarios}}</b> scenarios done.{{end}}</p>
+<p class="hint">{{if not .Created.IsZero}}Made {{template "time" .Created}}. Last change {{template "time" .Updated}}. {{end}}File {{.ID}}.json</p></div>
+{{if .Open}}<b>Open</b>{{else if not .Problem}}<form method="post" action="/reports/{{.ID}}/continue"><button>Continue</button></form>{{end}}
+</li>
+{{end}}</ul>{{end}}
+</section>
+</main>
+{{template "live"}}
 </body>
 </html>
+
+{{define "standing"}}{{if and .Stale (eq .Standing "unavailable")}}Its attempt no longer counts: needs {{join .Missing}}
+{{- else if eq .Standing "unavailable"}}Needs {{join .Missing}}
+{{- else if eq .Standing "repeat"}}Repeat it: the attempt no longer counts
+{{- else if eq .Standing "under-way"}}Under way: {{.Due}}
+{{- else if eq .Standing "to-do"}}To do
+{{- else if eq .Standing "automatic"}}From the metadata of the IdP
+{{- else}}Done{{end}}{{end}}

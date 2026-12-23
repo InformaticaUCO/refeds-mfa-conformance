@@ -117,7 +117,7 @@ func TestReportsThatCannotContinue(t *testing.T) {
 		}
 	}
 	_, body, _ := c.do(http.MethodGet, "/", "", "")
-	if !strings.Contains(body, "damaged") || strings.Contains(body, "/reports/bad/continue") || strings.Contains(body, "<script") {
+	if !strings.Contains(body, "damaged") || strings.Contains(body, "/reports/bad/continue") || strings.Contains(body, "<script>alert") {
 		t.Error(body)
 	}
 	for id, want := range map[string]int{"bad": http.StatusConflict, "missing": http.StatusNotFound, "..%2Foutside": http.StatusNotFound, "%2e%2e%2foutside": http.StatusNotFound} {

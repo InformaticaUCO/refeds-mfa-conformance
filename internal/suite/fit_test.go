@@ -1,6 +1,7 @@
 package suite
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func TestAttemptThatNoLongerFits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := result(NewReport(Settings{Declarations: tt.d, Tolerance: tt.tolerance}, "idp", []*Attempt{tt.a}, start), tt.a.Scenario)
 			asks := strings.Contains(strings.Join(s.NotJudged, " "), "repeat the scenario")
-			if asks == tt.fits || (len(s.Exchanges) > 0) != tt.fits || (s.Attempts == 1) != tt.fits || !tt.fits && len(s.Verdicts) > 0 {
+			if s.Stale == tt.fits || asks == tt.fits || (len(s.Exchanges) > 0) != tt.fits || (s.Attempts == 1) != tt.fits || !tt.fits && len(s.Verdicts) > 0 {
 				t.Errorf("%+v", s)
 			}
 		})
@@ -67,5 +68,45 @@ func TestTheLastAttemptDecidesIfItFits(t *testing.T) {
 	}
 	if s := result(NewReport(c, "idp", []*Attempt{bad, good()}, start), "S-03"); s.Attempts != 1 || len(s.Verdicts) == 0 {
 		t.Errorf("repeated: %+v", s)
+	}
+}
+
+// The declarations that an attempt needs may be withdrawn later: then it does not count either.
+func TestAttemptWithoutItsDeclarations(t *testing.T) {
+	a := attemptOf("S-03", 0, &Exchange{Request: General})
+	if s := result(NewReport(Settings{Tolerance: time.Minute}, "idp", []*Attempt{a}, start), "S-03"); !s.Stale || len(s.Verdicts) > 0 {
+		t.Errorf("%+v", s)
+	}
+	r := NewReport(Settings{Tolerance: time.Minute}, "idp", nil, start)
+	for _, s := range r.Scenarios {
+		if s.Stale {
+			t.Errorf("%s never ran", s.ID)
+		}
+	}
+	if b, err := json.Marshal(r); err != nil || strings.Contains(strings.ToLower(string(b)), "stale") {
+		t.Errorf("the JSON of the report changed: %v", err)
+	}
+}
+
+func TestSettled(t *testing.T) {
+	yes, no := true, false
+	response, refused := &Observation{Status: StatusSuccess}, &Observation{Refusal: "wrong audience"}
+	for name, tt := range map[string]struct {
+		x    Exchange
+		want bool
+	}{
+		"not started":                            {Exchange{}, false},
+		"waiting":                                {Exchange{Sent: start}, false},
+		"response without answers":               {Exchange{Sent: start, Response: response}, false},
+		"response with answers":                  {Exchange{Sent: start, Response: response, Answers: &Answers{}}, true},
+		"answers from before the response":       {Exchange{Sent: start, Response: response, Answers: &Answers{StillTrying: &yes}}, false},
+		"refused with answers":                   {Exchange{Sent: start, Response: refused, Answers: &Answers{}}, false},
+		"still trying":                           {Exchange{Sent: start, Answers: &Answers{StillTrying: &yes}}, false},
+		"abandoned":                              {Exchange{Sent: start, Answers: &Answers{StillTrying: &no, WayOut: &no}}, true},
+		"abandoned after a message that is junk": {Exchange{Sent: start, Response: refused, Answers: &Answers{StillTrying: &no, WayOut: &no}}, true},
+	} {
+		if got := tt.x.Settled(); got != tt.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

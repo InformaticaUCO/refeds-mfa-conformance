@@ -18,15 +18,27 @@ import (
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
 )
 
+// Setup is what a report is tested with. It is never changed, only replaced.
+type Setup struct {
+	Settings suite.Settings
+	SP       *sp.SP // and its IdP
+	Source   string // address of the metadata of the IdP, if it came from one
+}
+
+func (s Setup) run(now func() time.Time) *Run {
+	r := New(s.Settings, s.SP, s.SP.IdP(), now)
+	r.setup = s
+	return r
+}
+
 // Reports owns the saved reports and which of them is open: one at most, and none at first. It is safe for concurrent use.
 type Reports struct {
-	dir      string
-	settings suite.Settings
-	sp       *sp.SP
-	idp      string
-	now      func() time.Time
+	dir     string
+	now     func() time.Time
+	changes changes
 
 	mu   sync.Mutex
+	last Setup // for new reports
 	open *Run
 }
 
@@ -42,9 +54,73 @@ type Saved struct {
 	Problem   string    `json:"problem,omitempty"` // why it cannot continue
 }
 
-// NewReports keeps one file per report in dir, which need not exist yet.
-func NewReports(dir string, settings suite.Settings, s *sp.SP, idp string, now func() time.Time) *Reports {
-	return &Reports{dir: dir, settings: settings, sp: s, idp: idp, now: now}
+// NewReports keeps one file per report in dir, which need not exist yet. The SP of last may have no IdP yet.
+func NewReports(dir string, last Setup, now func() time.Time) *Reports {
+	return &Reports{dir: dir, last: last, now: now}
+}
+
+// Setup returns that of the open report, and its ID. If there is none, that of new reports.
+func (rs *Reports) Setup() (s Setup, open string) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.open == nil {
+		return rs.last, ""
+	}
+	return rs.open.setup, rs.open.id
+}
+
+// Last returns the setup of new reports.
+func (rs *Reports) Last() Setup {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.last
+}
+
+// Configure changes the setup of new reports and of the open one, which has to be still the one that Setup returned. A report never changes
+// its IdP, so for another one it closes and Configure returns its ID. If the change cannot be saved in the report, nothing changes.
+func (rs *Reports) Configure(s Setup, open string) (closed string, err error) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if now := rs.openID(); now != open {
+		return "", fmt.Errorf("another report was opened meanwhile; try again: %w", ErrState)
+	}
+	var r *Run
+	switch old := rs.open; {
+	case old == nil:
+	case old.idp != s.SP.IdP():
+		closed = old.id
+	default:
+		// Another Run instead of a change in this one, so that whoever holds it never sees a mixture.
+		old.close()
+		r = rs.saved(old.id, old.created, s)
+		if err := r.replaceAll(old.attempts); err != nil {
+			old.reopen()
+			return "", err
+		}
+	}
+	rs.last = s
+	rs.change(r)
+	return closed, nil
+}
+
+func (rs *Reports) openID() string {
+	if rs.open == nil {
+		return ""
+	}
+	return rs.open.id
+}
+
+// With calls f with the open report if it has the exchange, and again if the configuration changes meanwhile.
+func (rs *Reports) With(exchange string, f func(*Run) error) error {
+	for {
+		r, err := rs.Of(exchange)
+		if err != nil {
+			return err
+		}
+		if err := f(r); !errors.Is(err, ErrClosed) {
+			return err
+		}
+	}
 }
 
 // Current returns the open report. If there is none, it returns an empty one that is never saved, only to read it.
@@ -52,7 +128,7 @@ func (rs *Reports) Current() (r *Run, open bool) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	if rs.open == nil {
-		return New(rs.settings, rs.sp, rs.idp, rs.now), false
+		return rs.last.run(rs.now), false
 	}
 	return rs.open, true
 }
@@ -61,7 +137,10 @@ func (rs *Reports) Current() (r *Run, open bool) {
 func (rs *Reports) New() (*Run, error) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	r := rs.fresh()
+	r, err := rs.fresh()
+	if err != nil {
+		return nil, err
+	}
 	if err := r.Reset(); err != nil {
 		return nil, err
 	}
@@ -75,7 +154,10 @@ func (rs *Reports) Start(scenario string) (*Run, *suite.Attempt, error) {
 	defer rs.mu.Unlock()
 	r := rs.open
 	if r == nil {
-		r = rs.fresh()
+		var err error
+		if r, err = rs.fresh(); err != nil {
+			return nil, nil, err
+		}
 	}
 	a, err := r.Start(scenario)
 	if err != nil {
@@ -97,14 +179,14 @@ func (rs *Reports) Continue(id string) (*Run, error) {
 	if !validID.MatchString(id) {
 		return nil, fmt.Errorf("report: %w", ErrNotFound)
 	}
-	f, err := rs.read(id)
+	f, setup, err := rs.read(id, rs.last)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("report: %w", ErrNotFound)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("the report %s cannot continue: %w: %w", id, err, ErrState)
 	}
-	r := rs.saved(id, f.Created)
+	r := rs.saved(id, f.Created, setup)
 	r.attempts = f.Attempts
 	rs.change(r)
 	return r, nil
@@ -120,8 +202,9 @@ func (rs *Reports) Of(exchange string) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
+	last := rs.Last()
 	for _, id := range ids {
-		f, err := rs.read(id)
+		f, _, err := rs.read(id, last)
 		if f == nil {
 			continue
 		}
@@ -142,7 +225,7 @@ func (rs *Reports) Describe(id string) (Saved, error) {
 		return Saved{}, fmt.Errorf("report: %w", ErrNotFound)
 	}
 	current, _ := rs.Current()
-	f, err := rs.read(id)
+	f, setup, err := rs.read(id, rs.Last())
 	if errors.Is(err, fs.ErrNotExist) {
 		return Saved{}, fmt.Errorf("report: %w", ErrNotFound)
 	}
@@ -154,7 +237,7 @@ func (rs *Reports) Describe(id string) (Saved, error) {
 		s.Problem = err.Error()
 		return s, nil
 	}
-	s.Done, s.Scenarios = progress(suite.NewReport(rs.settings, rs.idp, f.Attempts, rs.now()))
+	s.Done, s.Scenarios = progress(suite.NewReport(setup.Settings, f.IdP, f.Attempts, rs.now()))
 	return s, nil
 }
 
@@ -190,47 +273,51 @@ func (rs *Reports) ids() ([]string, error) {
 
 func (rs *Reports) path(id string) string { return filepath.Join(rs.dir, id+extension) }
 
-// read returns the file and why it cannot continue, if so. A file that cannot be read is nil.
-func (rs *Reports) read(id string) (*savedFile, error) {
+// read returns the file, its setup and why it cannot continue, if so. A file that cannot be read is nil.
+func (rs *Reports) read(id string, last Setup) (*savedFile, Setup, error) {
 	f, err := readFile(rs.path(id))
 	switch {
 	case err != nil:
-		return nil, err
-	case f.SP != rs.sp.EntityID():
-		return f, fmt.Errorf("the entity ID of the SP was %s and is now %s", f.SP, rs.sp.EntityID())
-	case f.ACS != rs.sp.ACS():
-		return f, fmt.Errorf("the SP received the responses in %s and now in %s", f.ACS, rs.sp.ACS())
-	case f.IdP != rs.idp:
-		return f, fmt.Errorf("the IdP was %s and is now %s", f.IdP, rs.idp)
+		return nil, Setup{}, err
+	case f.SP != last.SP.EntityID():
+		return f, Setup{}, fmt.Errorf("the entity ID of the SP was %s and is now %s", f.SP, last.SP.EntityID())
+	case f.ACS != last.SP.ACS():
+		return f, Setup{}, fmt.Errorf("the SP received the responses in %s and now in %s", f.ACS, last.SP.ACS())
 	}
-	return f, nil
+	s, err := f.setup(last)
+	return f, s, err
 }
 
-func (rs *Reports) fresh() *Run {
+func (rs *Reports) fresh() (*Run, error) {
+	if rs.last.SP.IdP() == "" {
+		return nil, ErrNoIdP
+	}
 	now, b := rs.now().Round(0), make([]byte, 4)
 	_, _ = rand.Read(b) // never fails
-	return rs.saved(now.UTC().Format("20060102-150405-")+hex.EncodeToString(b), now)
+	return rs.saved(now.UTC().Format("20060102-150405-")+hex.EncodeToString(b), now, rs.last), nil
 }
 
 // saved returns an empty run whose changes all go to its file.
-func (rs *Reports) saved(id string, created time.Time) *Run {
-	r := New(rs.settings, rs.sp, rs.idp, rs.now)
-	r.id = id
+func (rs *Reports) saved(id string, created time.Time, s Setup) *Run {
+	r := s.run(rs.now)
+	r.id, r.created, r.changed = id, created, rs.changes.notify
 	r.save = func(attempts []*suite.Attempt) error {
 		return writeFile(rs.path(id), &savedFile{
-			Version: version, Created: created, Updated: r.now(), IdP: r.idp, SP: rs.sp.EntityID(), ACS: rs.sp.ACS(),
-			Declarations: r.settings.Declarations, Tolerance: r.settings.Tolerance.String(), Attempts: attempts,
+			Version: version, Created: created, Updated: r.now(), IdP: r.idp, SP: s.SP.EntityID(), ACS: s.SP.ACS(),
+			Declarations: s.Settings.Declarations, Tolerance: s.Settings.Tolerance.String(),
+			SignRequests: s.SP.SignRequests(), Source: s.Source, Metadata: string(s.SP.IdPMetadata()), Attempts: attempts,
 		})
 	}
 	return r
 }
 
-// change opens a report and closes the previous one, which no longer changes even if somebody still holds it.
+// change opens a report, or none if it is nil, and closes the previous one, which no longer changes even if somebody still holds it.
 func (rs *Reports) change(r *Run) {
 	if rs.open != nil {
 		rs.open.close()
 	}
 	rs.open = r
+	rs.changes.notify()
 }
 
 func progress(rep *suite.Report) (done, total int) {
@@ -248,7 +335,7 @@ func progress(rep *suite.Report) (done, total int) {
 
 func complete(xs []*suite.Exchange) bool {
 	for _, x := range xs {
-		if !x.Finished() || x.Answers == nil {
+		if !x.Settled() {
 			return false
 		}
 		if x.Answers.Abandoned() {

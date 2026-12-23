@@ -44,26 +44,25 @@ You need Go 1.27.5 or later. The suite automates no page of the IdP.
 
 ```sh
 go build ./cmd/refeds-mfa-conformance
-cp config.example.json config.json   # and edit it
-./refeds-mfa-conformance -config config.json
+./refeds-mfa-conformance
 ```
 
-1. Register the SP at the IdP. This prints its metadata, and makes its key and certificate if there
-   are none. A run serves the same at `<base_url>/saml/metadata`.
-
-   ```sh
-   ./refeds-mfa-conformance -config config.json -metadata > sp-metadata.xml
-   ```
-
-2. Open `base_url` in one browser and choose “New report”, or “Continue” in a saved one. Use another
+1. Open <http://localhost:8642>. The first time, it asks for what it needs: it gives the metadata of the
+   SP to register at the IdP, and takes the metadata of the IdP, what can be tested and a few options.
+   It saves them in `config.json`, in the current directory. Change them later in “Configuration”.
+2. In the home page, choose “New report”, or “Continue” in a saved one. Use another
    browser, or a private window, as the browser of the user. Each scenario says what to do there and
-   gives the address to open.
-3. After each exchange, answer what the IdP asked for. The suite cannot see it, and without
-   the answer nothing is judged.
+   gives the address to open, with a button to copy it.
+3. The home page shows the progress and the next scenario. The page of a scenario shows only what is
+   due: start, open the address, wait, or answer what the IdP asked for. The suite cannot see that,
+   and without the answer nothing is judged. Earlier answers can be corrected.
+   The pages change by themselves when something happens, and say so if they lose the connection. They
+   never change a form that you are filling in. Without JavaScript, reload them.
    If a response is refused, the exchange goes on waiting for a valid one. Each exchange sends
    its request only once: if the login is lost, restart the exchange in the page of the scenario.
 4. Stop the suite with Ctrl+C. It writes `report.html` and `report.json` of the open report in
-   `report_dir`. If none is open, it writes nothing.
+   `report_dir`. If none is open, it writes nothing. The home page also has both files to download,
+   without stopping.
 
 ### Saved reports
 
@@ -73,12 +72,16 @@ arrives before you continue its report, continue it and reload that page.
 
 - A new report deletes no other. To delete one, delete its file while it is not open.
 - If a change cannot be saved, it is not made, and no request is sent to the IdP.
-- A report is judged with the current declarations and clock tolerance. If the last attempt at a
-  scenario does not fit them, because its requests or waits would be others, it stays in the file but
-  does not count, and the report asks to repeat the scenario.
-- A report cannot continue if the IdP, the entity ID of the SP or the address that receives the
-  responses changed, or if its file is damaged or has another version. The home page says why, and the
-  file is left as it is.
+- Each report keeps its own configuration: the IdP with its metadata, the declarations, the clock
+  tolerance and whether the requests are signed. A new report starts from the last one saved, and a report
+  that continues uses its own, even if the last one is for another IdP.
+- A change in “Configuration” also applies to the open report, which is judged again. If the last attempt at
+  a scenario does not fit the new declarations or tolerance, because its requests or waits would be others,
+  it stays in the file but does not count, and the pages say so and ask to repeat the scenario.
+- A report never changes its IdP. If you configure another one, the open report closes. It can continue later.
+- A report cannot continue if the entity ID of the SP or the address that receives the responses changed,
+  or if its file is damaged or has a later version. The home page says why, and the file is left as it is.
+- The files of the first version have no metadata, so they continue only while their IdP is the configured one.
 
 > The files hold personal data of the test users and whole SAML messages. Only their owner can read
 > them, but they are not encrypted. Do not publish them, and delete them when you no longer need them.
@@ -93,17 +96,38 @@ The metadata always publishes the key for both uses, signing and encryption.
 
 ### Configuration
 
+The web edits `idp_metadata`, `idp_entity_id`, `sign_requests`, `declarations` and `clock_tolerance`, and
+applies them without a restart. It checks everything before it writes, and keeps the other fields. A file
+that you upload goes to `idp-metadata-uploaded.xml`, next to the configuration.
+
+The other fields can only be changed in the file, because a page that changed them could write anywhere on
+the machine or break the registration of the SP. Restart the suite after editing it.
+
+With `-allow-remote`, the web cannot change the configuration at all, and the file has to name the metadata
+of the IdP.
+
+To use another file, or none of the web, start from the example:
+
+```sh
+cp config.example.json config.json   # and edit it
+./refeds-mfa-conformance -config config.json
+./refeds-mfa-conformance -config config.json -metadata > sp-metadata.xml
+```
+
+The last command prints the metadata of the SP, and makes its key and certificate if there are none. A file
+named with `-config` has to exist, so that a mistyped path is not taken for a first start.
+
 | Field | Meaning | Default |
 |---|---|---|
-| `base_url` | Address of the suite as the browser of the user sees it, without a path | Required |
-| `idp_metadata` | File or `https` URL. Its signature is not checked | Required, except for `-metadata` |
+| `base_url` | Address of the suite as the browser of the user sees it, without a path | Required in the file. `http://localhost:8642` without one |
+| `idp_metadata` | File or `https` URL. Its signature is not checked | Without it, the web asks for it |
 | `idp_entity_id` | Which IdP, if the metadata has several | |
 | `listen` | Address and port to listen on | `127.0.0.1:8642` |
 | `entity_id` | Entity ID of the SP | `<base_url>/saml/metadata` |
 | `key_file`, `certificate_file` | RSA key and certificate of the SP, in PEM. Made if neither exists | `sp-key.pem`, `sp-cert.pem` |
 | `sign_requests` | Sign the requests even if the metadata of the IdP does not ask for it | `false` |
 | `declarations` | What the IdP offers and what the test users can do | All `false` |
-| `clock_tolerance` | Difference allowed between the clocks. Some scenarios wait twice this time plus 10 s | `60s` |
+| `clock_tolerance` | Difference allowed between the clocks, of 24 h at most. Some scenarios wait twice this time plus 10 s | `60s` |
 | `report_dir` | Where to write the report | `report` |
 
 The entity ID and the address that receives the responses, `<base_url>/saml/acs`, come from
@@ -168,6 +192,8 @@ starts clean unless it continues a saved report.
 | `GET /api/reports` | List the saved reports, the newest first: `id`, `idp`, `created`, `updated`, `done` of `scenarios`, `open` and, if it cannot continue, `problem` |
 | `POST /api/reports` | Make a new report and open it |
 | `POST /api/reports/{id}/continue` | Open a saved report. 409 if it cannot continue |
+| `GET /api/configuration` | The configuration of the open report or, if none is open, that of new ones. `ready` says if there is an IdP |
+| `POST /api/configuration` | Change it: see below |
 | `GET /api/scenarios` | List the scenarios, with the declarations each one lacks |
 | `GET /api/scenarios/{id}` | One scenario and its result so far |
 | `POST /api/scenarios/{id}/attempts` | Start a scenario. Returns its exchanges |
@@ -179,6 +205,20 @@ starts clean unless it continues a saved report.
 | `POST /api/reset` | Delete all the attempts of the open report, also from its saved file. It does not write the report first |
 
 An exchange of a saved report that is not open answers 409 until the report continues.
+
+An automated run needs no wizard if `config.json` names the metadata of the IdP. To change the configuration,
+send only the fields to change:
+
+```json
+{"idp_metadata": "https://idp.example.org/metadata", "declarations": {"D-1": true, "D-4": true}, "clock_tolerance": "60s", "sign_requests": false}
+```
+
+- `idp_metadata` has to be an address, which is fetched now. To send the metadata itself, use
+  `idp_metadata_xml` instead. If it has several IdPs, add `idp_entity_id`.
+- A declaration that is missing in `declarations` is false.
+- 400 if something is not valid, with the reason of each field in `fields` and, if you have to choose an IdP,
+  the list in `idps`. 403 with `-allow-remote`. Nothing changes in either case.
+- If it was open, a report of another IdP closes, and `closed_report` has its ID.
 
 For each exchange, in order:
 
@@ -218,9 +258,11 @@ docker build -t refeds-mfa-conformance .
 docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8642:8642 -v "$PWD/data:/data" refeds-mfa-conformance
 ```
 
-`data/` holds `config.json`, with `listen` set to `0.0.0.0:8642`, and the saved reports in
+`data/` holds `config.json`, which you have to write from `config.example.json` with `listen` set to
+`0.0.0.0:8642`, and the saved reports in
 `data/runs/`, which outlive the container. The image runs with
-`-allow-remote`, so publish the port only on `127.0.0.1`.
+`-allow-remote`, so publish the port only on `127.0.0.1`. The web makes and continues reports, but
+does not change the configuration.
 
 ## Development
 
