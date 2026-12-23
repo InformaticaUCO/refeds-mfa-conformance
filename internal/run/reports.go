@@ -136,29 +136,39 @@ func (rs *Reports) Of(exchange string) (*Run, error) {
 	return nil, fmt.Errorf("exchange: %w", ErrNotFound)
 }
 
+// Describe a saved report, even if it cannot continue.
+func (rs *Reports) Describe(id string) (Saved, error) {
+	if !validID.MatchString(id) {
+		return Saved{}, fmt.Errorf("report: %w", ErrNotFound)
+	}
+	current, _ := rs.Current()
+	f, err := rs.read(id)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Saved{}, fmt.Errorf("report: %w", ErrNotFound)
+	}
+	s := Saved{ID: id, Open: current.id == id}
+	if f != nil {
+		s.IdP, s.Created, s.Updated = f.IdP, f.Created, f.Updated
+	}
+	if err != nil {
+		s.Problem = err.Error()
+		return s, nil
+	}
+	s.Done, s.Scenarios = progress(suite.NewReport(rs.settings, rs.idp, f.Attempts, rs.now()))
+	return s, nil
+}
+
 // List describes the saved reports, the newest first.
 func (rs *Reports) List() ([]Saved, error) {
-	current, open := rs.Current()
 	ids, err := rs.ids()
 	if err != nil {
 		return nil, err
 	}
 	out := []Saved{}
 	for _, id := range ids {
-		f, err := rs.read(id)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
+		if s, err := rs.Describe(id); err == nil { // otherwise it was deleted meanwhile
+			out = append(out, s)
 		}
-		s := Saved{ID: id, Open: open && current.id == id}
-		if f != nil {
-			s.IdP, s.Created, s.Updated = f.IdP, f.Created, f.Updated
-		}
-		if err != nil {
-			s.Problem = err.Error()
-		} else {
-			s.Done, s.Scenarios = progress(suite.NewReport(rs.settings, rs.idp, f.Attempts, rs.now()))
-		}
-		out = append(out, s)
 	}
 	slices.SortFunc(out, func(a, b Saved) int { return cmp.Or(b.Created.Compare(a.Created), strings.Compare(a.ID, b.ID)) })
 	return out, nil
