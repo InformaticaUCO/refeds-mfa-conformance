@@ -80,6 +80,10 @@ func (x *exchange) notFollowed(s *Scenario, i int, earlier []Factor) string {
 	if i == 0 && x.askedNothing() && x.isSuccess() && x.Response.Assertions > 0 {
 		return "the IdP answered without asking for anything, so there was a session already: the precondition did not hold"
 	}
+	if i == 0 && x.secondAlone() && x.isSuccess() && (x.Request == None && x.Response.Assertions > 0 || slices.ContainsFunc([]string{GeneralID, PHRID}, x.answers)) {
+		return "only a second factor was completed, without a password: either there was a session already, or that authenticator does both factors. " +
+			"To tell, " + s.again() + "; if the IdP still asks for no password, use a user with two separate factors"
+	}
 	// A factor of the session that the IdP asked for again and did not get no longer counts for sure.
 	sure := slices.DeleteFunc(slices.Clone(earlier), func(f Factor) bool { return x.asked(f) })
 	least := performed(slices.Concat(sure, x.Answers.Completed))
@@ -87,6 +91,16 @@ func (x *exchange) notFollowed(s *Scenario, i int, earlier []Factor) string {
 		return "the tester was asked again for a factor of the session and did not complete it"
 	}
 	return ""
+}
+
+// secondAlone says that a second factor was completed and the password not even refused.
+func (x *exchange) secondAlone() bool {
+	return x.performed == single && slices.Contains(x.Answers.Completed, SecondFactor) && (x.Answers.Choice || !x.asked(Password))
+}
+
+// answers says that id was requested and asserted.
+func (x *exchange) answers(id string) bool {
+	return slices.Contains(x.Request.Contexts(), id) && x.has(id)
 }
 
 // askedAgain says that nothing completed in a lost login can change the result: the IdP asked anew for all that the session lacked.

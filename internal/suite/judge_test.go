@@ -311,6 +311,29 @@ func TestTimesAfterARestart(t *testing.T) {
 	}
 }
 
+// A second factor alone at first: there was a session, or the authenticator does both factors.
+func TestSecondFactorAlone(t *testing.T) {
+	const alone = "only a second factor was completed"
+	g, p := assertion(at(0, 5*time.Second), GeneralID), assertion(at(0, 5*time.Second), PHRID)
+	single := assertion(at(0, 5*time.Second), passOnly)
+	first := func(asked []Factor, o *Observation) []turn { return []turn{{asked, secondF, o, 0, 0}} }
+	check(t, []judged{
+		{name: "identifier", id: "S-03", turns: first(secondF, g), why: alone, quiet: true, want: map[string]Outcome{"R-4.1-a": Met}},
+		{name: "identifier", id: "S-02", turns: first(secondF, g), why: alone, quiet: true},
+		{name: "identifier", id: "S-04", turns: first(secondF, g), why: alone, quiet: true},
+		{name: "identifier", id: "S-07", turns: first(secondF, g), why: alone, quiet: true},
+		{name: "PHR identifier", id: "S-06", turns: first(secondF, p), why: alone, quiet: true},
+		{name: "then a step-up", id: "S-10", turns: append(first(secondF, single), turn{nothing, nil, g, 0, 0}), why: alone, quiet: true},
+		// Whatever was performed, these are wrong.
+		{name: "no identifier", id: "S-03", turns: first(secondF, single), why: notFollowed, fails: []string{"R-4.2.2.1-d"}},
+		{name: "General for PHR", id: "S-06", turns: first(secondF, g), fails: []string{"R-4.2.2.2-b"}},
+		{name: "assertion for an unknown value", id: "S-21", turns: first(secondF, single), fails: []string{"R-4.2.6-a"}},
+		{name: "stranded", id: "S-04", turns: first(secondF, nil), fails: []string{"R-4.2.2.1-d"}},
+		{name: "error", id: "S-04", turns: first(secondF, failure(StatusNoAuthnContext)), want: map[string]Outcome{"R-4.2.2.1-d": Met}},
+		{name: "password asked for and declined", id: "S-04", turns: first(gen, g), fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}},
+	})
+}
+
 func errorWith(ref string) *Observation {
 	o := assertion(at(0, 5*time.Second), ref)
 	o.Status = other

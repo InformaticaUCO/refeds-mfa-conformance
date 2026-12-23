@@ -33,6 +33,11 @@ signature. The report shows the reason and never counts it as met.
 If the first exchange of a scenario brings an assertion although the IdP asked for nothing, there was a session already:
 the precondition did not hold, and only the common checks apply.
 
+If the user completes only a second factor in the first exchange, without a password, there was a session already or that
+authenticator does both factors, and the suite cannot tell. An assertion with a requested identifier, or any assertion if
+no strength was requested, is then not judged beyond the common checks other than C-5 and C-6. Any other answer is judged
+as usual, because it is wrong or right in both cases.
+
 If the login of an exchange was lost and the exchange restarted, the user may have completed factors that nobody declared.
 It is judged only if the IdP asked for something again, and with it for every factor of the requested strength that the
 earlier exchanges lack. For the first exchange, the password is always one of them. Otherwise only the common checks other
