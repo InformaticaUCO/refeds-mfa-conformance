@@ -9,6 +9,9 @@ import (
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
 )
 
+// brokenIdP is the scenario for which the operator has to break the IdP.
+const brokenIdP = "S-20"
+
 // phase of an exchange for the tester.
 type phase string
 
@@ -44,6 +47,9 @@ func (s step) QuestionLeft() bool { return s.Left3 || s.Left4 }
 
 // Current says that this is what is due now.
 func (s step) Current() bool { return s.Phase != later && s.Phase != settled }
+
+// MayStrand says that a user who cannot go on is an expected result.
+func (s step) MayStrand() bool { return s.Scenario == brokenIdP }
 
 // stepsOf returns the steps of a scenario. One at most is current, and an abandoned exchange has none after it.
 func stepsOf(c suite.Settings, sc *suite.Scenario, xs []*suite.Exchange, now time.Time) (out []step) {
@@ -177,7 +183,7 @@ func (b *board) NextAfter(id string) *scenarioState {
 		case s.Standing == underWay:
 			return s
 		case s.Standing != toDo && s.Standing != repeat:
-		case s.ID == "S-20": // the operator has to break the IdP for it
+		case s.ID == brokenIdP:
 			last = s
 		case next == nil:
 			next = s

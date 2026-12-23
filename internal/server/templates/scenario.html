@@ -28,22 +28,24 @@
 <p class="countdown"><span role="timer" data-left="{{.Left.Seconds}}">{{.Left}}</span></p>
 <noscript><p>Reload this page after {{template "time" .NotBefore}}.</p></noscript>
 {{else if eq .Phase "open"}}<p>Open this address in the browser of the user{{if gt .N 1}}, the same one as before{{end}}:</p>
-<p class="address"><code id="address">{{.StartURL}}</code> <button type="button" class="primary" data-copy-address hidden>Copy the address</button></p>
+<p class="address"><code id="address">{{.StartURL}}</code> <button type="button" class="primary" data-copy-address hidden>Copy the address</button> <a class="button" href="{{.StartURL}}">Open here</a></p>
 {{template "complete" .}}
-<p class="hint">Not in this browser, unless the user signs in here. It works only once.</p>
+<p class="hint">It works only once. {{if gt .N 1}}Open it here only if the user did the earlier exchanges in this browser.
+{{- else if $.Fresh}}Open it here only if this browser has no session or cookies of the IdP: the scenario needs a fresh one.
+{{- else}}This browser may have a session or cookies of the IdP: to open it here, they have to be as “Before” says.{{end}}</p>
 {{template "reload"}}
 {{else if eq .Phase "waiting"}}{{if .X.Response}}<p class="bad">Response refused: {{.X.Response.Refusal}}. The exchange still waits for a valid one.</p>
 {{end}}<p class="waiting"><b>Waiting for the response of the IdP.</b></p>
 {{template "complete" .}}
 {{template "reload"}}
-<details data-key="stuck-{{.X.ID}}"{{if .X.Answers}} open{{end}}><summary>No response arrives</summary>
+{{if .MayStrand}}{{template "stranded" .}}{{end}}
+<details data-key="stuck-{{.X.ID}}"{{if and .X.Answers (not .MayStrand)}} open{{end}}><summary>{{if .MayStrand}}The login was lost{{else}}The user cannot go on, or the login was lost{{end}}</summary>
+{{if not .MayStrand}}{{template "stranded" .}}
 <h3>The login was lost</h3>
-<form method="post" action="/exchanges/{{.X.ID}}/restart"><input type="hidden" name="scenario" value="{{.Scenario}}">
+{{end}}<form method="post" action="/exchanges/{{.X.ID}}/restart"><input type="hidden" name="scenario" value="{{.Scenario}}">
 <p>For example, the window was closed. The request under way stops being valid.</p>
 <p>If the user had already completed something, it is better to start the scenario again{{if $.Fresh}} with a fresh browser{{else}}, with what is under “Before”{{end}}: the IdP may not ask for it again, and then this exchange is not judged.</p>
-<button>Restart this exchange</button></form>
-<h3>The user cannot go on</h3>
-{{template "questions" .}}</details>
+<button>Restart this exchange</button></form></details>
 {{else if eq .Phase "questions"}}<p>{{template "ended" .}}</p>
 {{if .QuestionLeft}}<p class="box warn">One question is left. Nothing that depends on it is judged without an answer.</p>
 {{else if .X.Answers}}<p class="box warn">These answers were written before you knew of the response, so they do not count yet. Correct them if the user did more since then, and confirm them.</p>
@@ -77,6 +79,10 @@ Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed:
 
 {{define "complete"}}<p>In the browser of the user, complete <b>{{list .Do}}</b> if the IdP asks for {{if gt (len .Do) 1}}them{{else}}it{{end}}, and decline anything else.{{if .Pause}} Complete the first at once and wait {{.Pause}} between the two, not before the first.{{end}}</p>{{end}}
 
+{{define "stranded"}}<h3>The user cannot go on</h3>
+<p>Only if the login stops at the IdP. Otherwise there is nothing to answer until the response arrives.</p>
+{{template "questions" .}}{{end}}
+
 {{define "questions"}}<form method="post" action="/exchanges/{{.X.ID}}/answers" autocomplete="off">
 <input type="hidden" name="scenario" value="{{.Scenario}}">
 <fieldset><legend>Q-1. What did the IdP ask for, and which of it was completed?</legend>
@@ -102,7 +108,7 @@ Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed:
 {{if .Waited}}<fieldset class="q4"><legend>Q-4. Where was the pause of {{.Waited}}?</legend>
 <label><input type="radio" name="pause" value="between"{{if eq .PauseAt "between"}} checked{{end}}> Between the first and the second factor</label>
 <label><input type="radio" name="pause" value="elsewhere"{{if eq .PauseAt "elsewhere"}} checked{{end}}> Elsewhere, or not sure</label></fieldset>
-{{end}}<button{{if .Current}} class="primary"{{end}}>{{if .QuestionLeft}}Save the answers{{else if and .X.Answers (eq .Phase "questions")}}Confirm the answers{{else if .X.Answers}}Change the answers{{else}}Save the answers{{end}}</button>
+{{end}}<button{{if eq .Phase "questions"}} class="primary"{{end}}>{{if .QuestionLeft}}Save the answers{{else if and .X.Answers (eq .Phase "questions")}}Confirm the answers{{else if .X.Answers}}Change the answers{{else}}Save the answers{{end}}</button>
 </form>{{end}}
 
 {{define "result"}}{{if .State.Verdicts}}<ul class="verdicts by-entry">{{range .State.Verdicts}}<li>{{if $.Open}}<a href="/report#{{.Entry}}">{{.Entry}}</a>{{else}}<span>{{.Entry}}</span>{{end}} {{template "why" .}}</li>

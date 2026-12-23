@@ -52,7 +52,8 @@ go build ./cmd/refeds-mfa-conformance
    It saves them in `config.json`, in the current directory. Change them later in “Configuration”.
 2. In the home page, choose “New report”, or “Continue” in a saved one. Use another
    browser, or a private window, as the browser of the user. Each scenario says what to do there and
-   gives the address to open, with a button to copy it.
+   gives the address to open, with a button to copy it. A single browser also works, with “Open here”, but mind the
+   session and cookies of the IdP that it may have: most scenarios need a browser without them.
 3. The home page shows the progress and the next scenario. The page of a scenario shows only what is
    due: start, open the address, wait, or answer what the IdP asked for. The suite cannot see that,
    and without the answer nothing is judged. Earlier answers can be corrected.

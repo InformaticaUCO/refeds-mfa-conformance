@@ -375,3 +375,78 @@ func TestNewAnswersByTheAPI(t *testing.T) {
 		t.Errorf("%d %q", code, state())
 	}
 }
+
+var folded = regexp.MustCompile(`(?s)<details[^>]*>.*?</details>`)
+
+// waitingPage starts a scenario and opens its first address.
+func (c *client) waitingPage(id string) string {
+	c.t.Helper()
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/"+id+"/attempts", nil, &a)
+	c.do(http.MethodGet, a.Exchanges[0].StartURL, "", "")
+	return c.page("/scenarios/" + id)
+}
+
+// In S-20 a stranded user is an expected result, so it is not hidden.
+func TestStrandedUserIsVisibleInS20(t *testing.T) {
+	c := setup(t)
+	p := c.waitingPage("S-20")
+	c.shows("visible", folded.ReplaceAllString(p, ""), []string{"Waiting for the response", "The user cannot go on", "Q-1.", "Q-2."}, []string{"/restart"})
+	c.shows("folded", strings.Join(folded.FindAllString(p, -1), ""), []string{"<summary>The login was lost</summary>", "/restart"}, []string{"Q-1."})
+	if n := strings.Count(p, "Q-1."); n != 1 {
+		t.Errorf("the questions are there %d times", n)
+	}
+}
+
+func TestNoResponseIsFoldedElsewhere(t *testing.T) {
+	c := setup(t)
+	p := c.waitingPage("S-03")
+	c.shows("visible", folded.ReplaceAllString(p, ""), []string{"Waiting for the response"}, []string{"The user cannot go on", "Q-1.", "/restart"})
+	c.shows("folded", p, []string{"<summary>The user cannot go on, or the login was lost</summary>"}, nil)
+	if strings.Index(p, "<h3>The user cannot go on</h3>") > strings.Index(p, "<h3>The login was lost</h3>") {
+		t.Error("the lost login is first")
+	}
+	if n := strings.Count(p, "Q-1."); n != 1 {
+		t.Errorf("the questions are there %d times", n)
+	}
+}
+
+// While it waits, the form must not look like the next thing to do.
+func TestWaitingStandsOut(t *testing.T) {
+	c := setup(t)
+	for _, id := range []string{"S-20", "S-03"} {
+		p := c.waitingPage(id)
+		c.shows(id, p, []string{"nothing to answer until the response arrives", "Save the answers"}, []string{`class="primary"`})
+		if strings.Index(p, "Waiting for the response") > strings.Index(p, "Q-1.") {
+			t.Errorf("%s: the questions are first", id)
+		}
+	}
+}
+
+func TestOpenHere(t *testing.T) {
+	c := setup(t)
+	const (
+		copyIt = `<button type="button" class="primary" data-copy-address hidden>Copy the address</button>`
+		once   = "It works only once."
+		clean  = "only if this browser has no session or cookies of the IdP"
+		before = "may have a session or cookies of the IdP"
+		same   = "only if the user did the earlier exchanges in this browser"
+	)
+	for _, tt := range []struct {
+		id        string
+		want, not []string
+	}{
+		{"S-10", []string{clean, "needs a fresh one"}, []string{before, same}},
+		{"S-18", []string{before, "“Before”"}, []string{clean, same, "a fresh one"}},
+	} {
+		c.idp.FreshBrowser()
+		var a attempt
+		c.json(http.MethodPost, "/api/scenarios/"+tt.id+"/attempts", nil, &a)
+		link := func(i int) string { return `<a class="button" href="` + a.Exchanges[i].StartURL + `">Open here</a>` }
+		c.shows(tt.id, c.page("/scenarios/"+tt.id), append(tt.want, copyIt, link(0), once), tt.not)
+		login := c.signIn(c.idp, a.Exchanges[0])
+		c.json(http.MethodPost, "/api/exchanges/"+a.Exchanges[0].ID+"/answers", suite.Answers{Asked: login.Asked, Completed: login.Completed}, nil)
+		c.idp.Clock.Advance(130 * time.Second)
+		c.shows(tt.id+", exchange 2", c.page("/scenarios/"+tt.id), []string{copyIt, link(1), once, same}, []string{clean, before, "a fresh one"})
+	}
+}
