@@ -520,19 +520,20 @@ func TestReportExplainsWhatIsNotJudged(t *testing.T) {
 }
 
 func TestManualAnswers(t *testing.T) {
-	x := func(ref string, force bool) *Exchange {
-		return &Exchange{Request: General, ForceAuthn: force, Sent: at(0, 0), Received: at(0, time.Second), Response: assertion(at(0, 0), ref), Answers: &Answers{Asked: gen, Completed: gen}}
+	x := func(n int, ref string, force bool) *Exchange {
+		return &Exchange{Request: General, ForceAuthn: force, Sent: at(n, 0), Received: at(n, time.Second), Response: assertion(at(n, 0), ref), Answers: &Answers{Asked: gen, Completed: gen}}
 	}
 	all := []string{"R-4.1-b", "R-4.1-d", "R-4.2.5-b", "R-4.2.5-c"}
 	for _, tt := range []struct {
+		id   string
 		xs   []*Exchange
 		want []int // answers of each entry
 	}{
-		{[]*Exchange{x(GeneralID, false), x(passOnly, false)}, []int{1, 0, 0, 0}},
-		{[]*Exchange{x(PHRID, false), x(passOnly, false)}, []int{0, 1, 0, 0}},
-		{[]*Exchange{x(passOnly, false), x(passOnly, true)}, []int{0, 0, 1, 1}},
+		{"S-14", []*Exchange{x(0, GeneralID, false), x(1, passOnly, false)}, []int{1, 0, 0, 0}},
+		{"S-14", []*Exchange{x(0, PHRID, false), x(1, passOnly, false)}, []int{0, 1, 0, 0}},
+		{"S-17", []*Exchange{x(0, passOnly, false), x(1, passOnly, true)}, []int{0, 0, 1, 1}},
 	} {
-		r := reportOf(minute.Declarations, &Attempt{Scenario: "S-17", Exchanges: tt.xs})
+		r := reportOf(minute.Declarations, &Attempt{Scenario: tt.id, Exchanges: tt.xs})
 		for i, e := range all {
 			if got := entryIn(r, e).Answers; len(got) != tt.want[i] {
 				t.Errorf("%s: %q, want %d", e, got, tt.want[i])
