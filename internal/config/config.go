@@ -134,7 +134,7 @@ func (c *Config) Exposed() bool {
 func ParseTolerance(s string) (time.Duration, error) {
 	d, err := time.ParseDuration(s)
 	if err != nil || d < 0 || d > 24*time.Hour {
-		return 0, fmt.Errorf("%q is not a duration such as \"60s\", of 24h at most", s)
+		return 0, fmt.Errorf("%q is not a duration such as 60s, of 24h at most", s)
 	}
 	return d, nil
 }

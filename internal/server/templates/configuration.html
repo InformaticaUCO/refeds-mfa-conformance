@@ -15,7 +15,7 @@
 {{if .Report}}<p class="lead">Of the open report, <code>{{.Report}}</code>. What you save also applies to new reports.</p>
 {{else}}<p class="lead">For new reports. A saved report keeps its own.</p>{{end}}
 {{else}}<h1>Set up the test</h1>
-<p class="lead">Four steps, and then you can make the first report. Everything can be changed later.</p>{{end}}
+<p class="lead">Four steps, and then you can make the first report. You can change them later.</p>{{end}}
 {{if .ReadOnly}}<p class="box">Read only: the suite runs with <code>-allow-remote</code> and has no access control, so anybody could change it here. Edit <code>config.json</code> and start the suite again.</p>
 {{else if .Problem}}<p class="bad" role="alert">{{.Problem}}</p>
 {{else if .Errors}}<p class="bad" role="alert">Nothing was saved. Correct what is marked below.</p>

@@ -96,12 +96,12 @@ func declarationGroups(d suite.Declarations) []declarationGroup {
 	return []declarationGroup{
 		{"What the IdP offers", []declaration{
 			{"D-1", "General MFA", "It can ask for a second factor of any kind, such as a code or a push notification.", d.General},
-			{"D-2", "Phishing-Resistant MFA", "It can ask for a security key or a passkey (FIDO2/WebAuthn), or for a smart card.", d.PHR},
+			{"D-2", "Phishing-Resistant MFA", "It can ask for a phishing-resistant authenticator, such as a security key or a passkey.", d.PHR},
 			{"D-3", "It skips the second factor on a remembered device", "Only if that happens when General MFA is requested. Leave it off if the IdP remembers devices but asks anyway.", d.RememberDevice},
 		}},
 		{"What your test users can do", []declaration{
 			{"D-4", "User G can sign in with General MFA", "Without a phishing-resistant factor. The second factor can be enrolled during the test.", d.UserG},
-			{"D-5", "User P can sign in with Phishing-Resistant MFA", "It has a security key, passkey or smart card already enrolled.", d.UserP},
+			{"D-5", "User P can sign in with Phishing-Resistant MFA", "It has a phishing-resistant authenticator already enrolled.", d.UserP},
 			{"D-6", "User P can also sign in with General MFA", "That is, with another second factor instead of the phishing-resistant one.", d.UserPGeneral},
 		}},
 	}
