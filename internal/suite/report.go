@@ -161,16 +161,19 @@ func worst(vs []Verdict) Outcome {
 	return NotJudged
 }
 
-// each calls f for every judged exchange, with all that was completed in its session so far.
-func (r *Report) each(f func(id string, x *exchange, done []Factor)) {
+// each calls f for every judged exchange, with all that was completed in its session so far, if known.
+func (r *Report) each(f func(id string, x *exchange, done []Factor, known bool)) {
 	for _, s := range r.Scenarios {
 		var done []Factor
+		known := true
 		for _, x := range s.Exchanges {
 			if x.Answers != nil {
 				done = append(done, x.Answers.Completed...)
 			}
 			if x := (&exchange{Exchange: x}); x.unready() == "" {
-				f(s.ID, x, done)
+				f(s.ID, x, done, known)
+			} else {
+				known = false
 			}
 		}
 	}
@@ -179,7 +182,7 @@ func (r *Report) each(f func(id string, x *exchange, done []Factor)) {
 // contradictions warns of identifiers that the declarations rule out, and returns the declarations corrected.
 func (r *Report) contradictions() Declarations {
 	d := r.Declarations
-	r.each(func(id string, x *exchange, _ []Factor) {
+	r.each(func(id string, x *exchange, _ []Factor, _ bool) {
 		if x.has(PHRID) && !d.PHR {
 			d.PHR = true
 			r.Warnings = append(r.Warnings, id+": the IdP asserted the Phishing-Resistant identifier, but D-2 says that it does not offer it")
@@ -197,8 +200,8 @@ func (r *Report) contradictions() Declarations {
 
 // manual collects the answers of the tester that bear on a manual entry.
 func (r *Report) manual(entry string) (out []string) {
-	r.each(func(id string, x *exchange, done []Factor) {
-		if entry == "R-4.1-b" && x.has(GeneralID) || entry == "R-4.1-d" && x.has(PHRID) {
+	r.each(func(id string, x *exchange, done []Factor, known bool) {
+		if known && (entry == "R-4.1-b" && x.has(GeneralID) || entry == "R-4.1-d" && x.has(PHRID)) {
 			out = append(out, fmt.Sprintf("%s: identifier asserted after the user completed %v in the session", id, done))
 		}
 		if (entry == "R-4.2.5-b" || entry == "R-4.2.5-c") && x.ForceAuthn {

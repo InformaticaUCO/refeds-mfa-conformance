@@ -121,6 +121,8 @@ func (x *exchange) unready() string {
 		return "no response yet"
 	case x.Answers == nil || x.Answers.Asked == nil:
 		return "Q-1 not answered"
+	case x.Response != nil && !x.Settled():
+		return "the answers are from before the response: confirm or correct them now that it has arrived"
 	case x.Response == nil && x.Answers.WayOut == nil:
 		return "Q-2 not answered"
 	case x.Response == nil && *x.Answers.WayOut:

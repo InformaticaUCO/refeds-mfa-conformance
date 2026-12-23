@@ -129,6 +129,41 @@ func TestContinueInEachPhase(t *testing.T) {
 	}
 }
 
+// Answers from before the response are not judged, also in a report loaded from disk, until they are confirmed.
+func TestEarlyAnswersInASavedReport(t *testing.T) {
+	idp, dir, yes := newIdP(), t.TempDir(), true
+	r, a, err := reports(t, dir, minute, idp, entity, acs).Start("S-03")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := a.Exchanges[0].ID
+	req, err := r.Begin(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Answer(id, suite.Answers{Asked: []suite.Factor{suite.Password}, Completed: []suite.Factor{suite.Password}, StillTrying: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	login, msg, relay := idp.SignIn(req.Redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	if _, why, err := r.Receive(relay, msg); err != nil || why != "" {
+		t.Fatalf("%q %v", why, err)
+	}
+	rs := reports(t, dir, minute, idp, entity, acs)
+	saved := only(t, rs)
+	if r, err = rs.Continue(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s := scenario(r.Report(), "S-03"); saved.Done != 0 || len(s.Verdicts) > 0 || len(s.NotJudged) != 1 || !strings.Contains(s.NotJudged[0], "confirm or correct") {
+		t.Errorf("done %d, %+v", saved.Done, s)
+	}
+	if err := r.Answer(id, suite.Answers{Asked: login.Asked, Completed: login.Completed, StillTrying: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	if s := scenario(r.Report(), "S-03"); only(t, rs).Done != 1 || outcomes(s)["R-4.2.2.1-a"] != suite.Met || len(s.NotJudged) > 0 {
+		t.Errorf("confirmed: %+v", s)
+	}
+}
+
 func TestNewReportKeepsTheOthers(t *testing.T) {
 	idp, dir := newIdP(), filepath.Join(t.TempDir(), "runs")
 	rs := reports(t, dir, minute, idp, entity, acs)

@@ -248,6 +248,8 @@ For each exchange, in order:
    IdP offered any way forward or back. An exception or a dead-end page without a link back to the
    service is `"way_out": false`.
 
+   Answers sent with `"still_trying": true` do not count once a valid response arrives: send them again.
+
 The API gives the result at any time, so there is no need for the exit code. Stopping the suite with
 SIGTERM also writes the open report.
 

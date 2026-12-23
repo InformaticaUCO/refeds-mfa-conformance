@@ -177,8 +177,9 @@ X-1 or X-4: that strength needs all of them again (A-5).
 An unsigned response with an error, or without an assertion, is judged only if it names the IdP as its issuer and the
 request it answers. The report marks the verdicts that rest on it, because nothing proves that the IdP sent it.
 
-If the user is still trying, there is nothing to judge yet. If the performed strength is not the one the scenario needs,
-the rule for the strength performed applies and the rest of the scenario is not judged.
+If the user is still trying, there is nothing to judge yet. Answers given while the user was still trying do not count once
+a valid response arrives: the exchange is not judged until they are confirmed or corrected. If the performed strength is
+not the one the scenario needs, the rule for the strength performed applies and the rest of the scenario is not judged.
 
 ## Scenarios
 
