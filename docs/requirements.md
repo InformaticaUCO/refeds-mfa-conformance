@@ -22,7 +22,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Effective level**: only in declarative entries. The entry or decision that governs it, and so whether a failure is a breach or a deviation.
 - **Binds**: IdP, SP, both or deployer. “IdP” includes the OP and “SP” the RP, as in the profile.
 - **Quote**: literal; “[…]” marks omitted text.
-- **Observable**: whether an SP can see it in the SAML exchange, once the precondition holds.
+- **Observable**: whether an SP can see it in the SAML exchange (for R-4.3-g, in the metadata), once the precondition holds. In a response, the suite looks at every `<AuthnStatement>` of every assertion.
   - *Yes*: a message shows whether it is met.
   - *Partly*: a message shows something, but not enough to decide in every case.
   - *No*: compliance and breach look the same to the SP.
@@ -36,19 +36,19 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 
 | Level | Entries | In | Manual check | Out |
 |---|---|---|---|---|
-| MUST | 23 | 12 | 5 | 6 |
+| MUST | 24 | 12 | 5 | 7 |
 | MUST NOT | 2 | 1 | 1 | 0 |
-| SHOULD | 16 | 6 | 4 | 6 |
+| SHOULD | 15 | 6 | 4 | 5 |
 | SHOULD NOT | 1 | 1 | 0 | 0 |
 | MAY | 2 | 1 | 1 | 0 |
-| Declarative | 15 | 7 | 5 | 3 |
-| **Total** | 59 | 28 | 16 | 15 |
+| Declarative | 15 | 8 | 4 | 3 |
+| **Total** | 59 | 29 | 15 | 15 |
 
 | Observable | Entries | In | Manual check | Out |
 |---|---|---|---|---|
-| Yes | 19 | 15 | 0 | 4 |
-| Partly | 14 | 13 | 0 | 1 |
-| No | 26 | 0 | 16 | 10 |
+| Yes | 14 | 10 | 0 | 4 |
+| Partly | 20 | 19 | 0 | 1 |
+| No | 25 | 0 | 15 | 10 |
 
 ## Section 3: definitions
 
@@ -186,10 +186,10 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.1
 - **Level**: Declarative
 - **Binds**: Both
-- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion, as the exact identifier; in the request, in the same element of `<RequestedAuthnContext>`.
+- **Observable**: Partly. In the `<saml:AuthnContextClassRef>` of the assertion, as the exact identifier; in the request, in the same element of `<RequestedAuthnContext>`. The SP can only catch a value that is almost the identifier (white space, case, a trailing slash): any other value may mean that the IdP is not signalling the strength (A-12).
 - **Precondition**: The IdP signals General MFA in an assertion. When it has to is set by §4.2.2.
 - **Scope**: In
-- **Effective level**: MUST in assertions, by R-4.3-c: a failure is a breach. In requests, SHOULD, by R-4.3-b.
+- **Effective level**: MUST, by R-4.3-c in assertions and by R-4.3-b in requests: a failure is a breach.
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-12](#a-12), [A-20](#a-20)
 
@@ -214,10 +214,10 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.1
 - **Level**: Declarative
 - **Binds**: Both
-- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion, as the exact identifier; in the request, in the same element of `<RequestedAuthnContext>`.
+- **Observable**: Partly. In the `<saml:AuthnContextClassRef>` of the assertion, as the exact identifier; in the request, in the same element of `<RequestedAuthnContext>`. The SP can only catch a value that is almost the identifier (white space, case, a trailing slash): any other value may mean that the IdP is not signalling the strength (A-12).
 - **Precondition**: The IdP signals Phishing-Resistant MFA in an assertion. When it has to is set by §4.2.2.
 - **Scope**: In
-- **Effective level**: MUST in assertions, by R-4.3-c: a failure is a breach. In requests, SHOULD, by R-4.3-b.
+- **Effective level**: MUST, by R-4.3-c in assertions and by R-4.3-b in requests: a failure is a breach.
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-12](#a-12), [A-20](#a-20)
 
@@ -318,7 +318,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.2.2.1
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: no other identifier is present, the Phishing-Resistant one included ("only").
+- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: no other identifier is present, the Phishing-Resistant one included (“only”). SAML allows one class reference in each `<AuthnContext>`, so this can fail only if the response has several `<AuthnStatement>` elements or assertions.
 - **Precondition**: Same as R-4.2.2.1-b.
 - **Scope**: In
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
@@ -382,8 +382,8 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.2.3.1
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Partly. The Phishing-Resistant identifier in the `<saml:AuthnContextClassRef>` of the assertion is visible, and so is an error, which also conforms. The additional authentication is seen only by the user.
-- **Precondition**: An IdP session exists from a single factor or General MFA. The SP then requested Phishing-Resistant MFA.
+- **Observable**: Partly. The Phishing-Resistant identifier in the `<saml:AuthnContextClassRef>` of the assertion is visible, and so is an error. The error is a breach unless the operator declares that the authenticator was requested and failed (A-7).
+- **Precondition**: The user has a phishing-resistant authenticator enrolled, which the operator declares. An IdP session exists, opened with a lower strength: a single factor or General MFA. The SP then requested Phishing-Resistant MFA.
 - **Scope**: In
 - **Applies to**: IdPs that offer Phishing-Resistant MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-2](#a-2), [A-6](#a-6), [A-7](#a-7), [A-19](#a-19)
@@ -471,7 +471,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.2.4.1
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes. `AuthnInstant` in `<AuthnStatement>` is present.
+- **Observable**: Yes. `AuthnInstant` is present in every `<AuthnStatement>` that carries either identifier. SAML already makes the attribute mandatory, so this fails only with an invalid assertion.
 - **Precondition**: The IdP asserted either identifier.
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
@@ -509,7 +509,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.2.4.4
 - **Level**: SHOULD NOT
 - **Binds**: IdP
-- **Observable**: Yes. `AuthnInstant` compared between two assertions of the same IdP session.
+- **Observable**: Partly. `AuthnInstant` is compared between two assertions of the same IdP session. A later one shows a departure only if the operator vouches that there was no interaction.
 - **Precondition**: The SP already holds an assertion with either identifier. A second request was answered from the same session, with no interaction by the user. Both assertions carry the same identifier, and that strength was not completed again in between. An authentication without MFA in between makes no difference (A-3).
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
@@ -574,7 +574,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.2.6
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes. In `<samlp:Status>` and its `<StatusCode>`. The conventions themselves are in [SAMLCore], not in the profile. Of the top-level code, only that it is not `Success` is checked.
+- **Observable**: Yes. In `<samlp:Status>` and its `<StatusCode>`. The conventions themselves are in [SAMLCore], not in the profile. The suite covers this MUST only in part: of the conventions, it checks only that the top-level code is not `Success` (A-11).
 - **Precondition**: The IdP returned an error, whatever its cause.
 - **Scope**: In
 - **Ambiguities**: [A-11](#a-11)
@@ -600,20 +600,20 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.3
 - **Level**: Declarative
 - **Binds**: Both
-- **Observable**: Yes. In `<RequestedAuthnContext>` of the request and `<AuthnContext>` of the assertion.
+- **Observable**: Partly. In `<RequestedAuthnContext>` of the request and `<AuthnContext>` of the assertion, with the limits of R-4.3-c.
 - **Precondition**: The SP requested a strength, or the IdP asserted one.
 - **Scope**: In
-- **Effective level**: MUST in assertions, by R-4.3-c: a failure is a breach. In requests, SHOULD, by R-4.3-b.
+- **Effective level**: MUST, by R-4.3-c in assertions and by R-4.3-b in requests: a failure is a breach.
 
 #### R-4.3-b
 
 > One of the values defined in Section 4.1 MUST be used as Authentication Context Class Reference (\<saml:AuthnContextClassRef\>) in SAML requests […] to signal the required or achieved authentication strength.
 
 - **Section**: 4.3
-- **Level**: SHOULD (the text says MUST; changed by the decision on [A-14](#a-14))
+- **Level**: MUST
 - **Binds**: SP
 - **Observable**: Yes. In the `<RequestedAuthnContext>` of the request, which the SP itself writes.
-- **Precondition**: The SP sends a request.
+- **Precondition**: The SP signals that it requires General or Phishing-Resistant MFA.
 - **Scope**: Out: binds the SP, not the IdP under test
 - **Ambiguities**: [A-14](#a-14)
 
@@ -624,7 +624,7 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.3
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion.
+- **Observable**: Partly. In the `<saml:AuthnContextClassRef>` of the assertion. The SP can only catch a value that is almost the identifier (white space, case, a trailing slash): any other value may mean that the IdP is not signalling the strength (A-12).
 - **Precondition**: The IdP signals that General or Phishing-Resistant MFA was achieved.
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
@@ -675,10 +675,10 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.3
 - **Level**: Declarative (a recommendation; decision on [A-18](#a-18))
 - **Binds**: Both
-- **Observable**: No. By its title it concerns metadata, which is not part of the request or the response.
-- **Precondition**: None: not observable.
-- **Scope**: Manual check
-- **Effective level**: recommendation: a failure is a deviation.
+- **Observable**: Partly. Not in the request or the response, but in the metadata of the IdP, which the SP normally holds: the suite looks for `errorURL`. Its presence does not show that the rest of [ErrorURL] is followed.
+- **Precondition**: The SP has the metadata of the IdP.
+- **Scope**: In: automatic check, for information only. The half that binds the SP is out
+- **Effective level**: recommendation. Its absence is reported as information.
 - **Ambiguities**: [A-18](#a-18)
 
 #### R-4.3-h
@@ -974,7 +974,9 @@ the case and the maintainer decides.
 
 **Entries**: R-4.2.3.1-a, R-4.2.2.2-b
 
-**Decision** (2026-12-23): Reading 1. The IdP either authenticates the user again or returns an error. An error conforms even if the step-up was not attempted. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §2.2.
+**Decision** (2026-12-23): Reading 2, if the user has a phishing-resistant authenticator enrolled. §4.2.2.2 says what to answer; §4.2.3.1 says what to do before answering when there is a session of a lower strength. An error returned without having asked for the authenticator breaches §4.2.3.1. An error after asking for it and failing conforms, by the reference to §4.2.2.2. If the user has none enrolled, R-4.2.3.1-a does not judge an immediate error. Source: Maintainer’s decision, revised after an independent review; the profile, §4.2.2.2 and §4.2.3.1.
+
+- **Enrolment**: the SP cannot see it. The operator declares it as a precondition of the scenario.
 
 ### A-8
 
@@ -1086,7 +1088,7 @@ the case and the maintainer decides.
 
 **Entries**: R-4.2.1-a, R-4.3-b
 
-**Decision** (2026-12-23): It is a SHOULD. An SP may send a request without a strength. Still out of scope for the suite. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §3.1.
+**Decision** (2026-12-23): Reading 1. An SP may send a request without a strength: whether to ask for one is the SHOULD of §4.2.1. If the SP does signal a required strength, the MUST of §4.3 applies to the value. Still out of scope for the suite. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §3.1; the profile, §4.2.1 and §4.3.
 
 ### A-15
 
@@ -1275,7 +1277,7 @@ its level from elsewhere.
 | 25 | SHOULD | 4.2.6 | 233 | R-4.2.6-a |
 | 26 | MUST | 4.2.6 | 235 | R-4.2.6-b |
 | 27 | SHOULD | 4.2.6 | 235 | R-4.2.6-c |
-| 28 | MUST | 4.3 | 241 | R-4.3-b (SHOULD by decision A-14), R-4.3-c |
+| 28 | MUST | 4.3 | 241 | R-4.3-b, R-4.3-c |
 | 29 | SHOULD | 4.3 | 243 | R-4.3-d |
 | 30 | MUST | 4.3 | 253 | R-4.3-h, R-4.3-i |
 | 31 | MUST | 4.4 | 261 | R-4.4-b, R-4.4-c |
