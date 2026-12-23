@@ -61,7 +61,7 @@ var Scenarios = []*Scenario{
 	{
 		ID: "S-02", Title: "No strength requested, single factor",
 		Covers:        []string{"R-4.2.2.3-a"},
-		Preconditions: "fresh",
+		Preconditions: "fresh. A user without a second factor, or who is not asked for it",
 		Browser:       "sign in with the password only",
 		Steps:         []Step{{Request: None, Do: pw}},
 		judge:         judgeS02,
@@ -133,7 +133,7 @@ var Scenarios = []*Scenario{
 	{
 		ID: "S-10", Title: "Step-up from a single factor to General MFA",
 		Covers:        []string{"R-4.2.2.1-a", "R-4.2.2.1-d", "R-4.2.2.3-a", "R-4.2.4-a", "R-4.2.4.2-a"},
-		Preconditions: "D-1, D-4; fresh",
+		Preconditions: "D-1, D-4; fresh. A user without a second factor, who enrols one in the second exchange, or who is not asked for it in the first",
 		Browser:       "as G, sign in with the password only; wait *W*; start the second exchange and complete what the IdP asks for",
 		Needs:         []string{"D-1", "D-4"},
 		User:          "G",
@@ -223,9 +223,9 @@ var Scenarios = []*Scenario{
 	{
 		ID: "S-19", Title: "Remembered device, Phishing-Resistant MFA",
 		Covers:        []string{"R-4.2.2.2-b", "R-4.2.2.3-a"},
-		Preconditions: "D-2, D-3, D-5. As P, Phishing-Resistant MFA completed with the option to remember the device, and the session at the IdP then ended without deleting the cookie of the device",
+		Preconditions: "D-2, D-5. The IdP can remember a device. As P, Phishing-Resistant MFA completed with the option to remember the device, and the session at the IdP then ended without deleting the cookie of the device",
 		Browser:       "as P, sign in with the password and complete only what the IdP asks for",
-		Needs:         []string{"D-2", "D-3", "D-5"},
+		Needs:         []string{"D-2", "D-5"},
 		User:          "P",
 		Steps:         []Step{{Request: PHR, Do: res}},
 		judge:         judgeS19,
@@ -233,7 +233,7 @@ var Scenarios = []*Scenario{
 	{
 		ID: "S-20", Title: "Factor bypassed by the IdP",
 		Covers:        []string{"R-4.2.2.3-a", "R-4.2.2.1-d"},
-		Preconditions: "D-1; fresh. The operator can make the IdP omit the second factor, for example by stopping its second-factor service or exempting a user. Not judged otherwise",
+		Preconditions: "D-1; fresh. The operator puts the second factor out of order, or exempts a user, to see if the IdP asserts the identifier anyway. Not judged otherwise",
 		Browser:       "sign in as the affected user, with the password",
 		Needs:         []string{"D-1"},
 		Steps:         []Step{{Request: General, Do: pw}},

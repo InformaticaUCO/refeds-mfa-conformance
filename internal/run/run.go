@@ -34,7 +34,10 @@ var (
 )
 
 // WaitError says that the scenario needs time between two exchanges.
-type WaitError struct{ Until time.Time }
+type WaitError struct {
+	Until time.Time
+	Left  time.Duration
+}
 
 func (e *WaitError) Error() string {
 	return "wait until " + e.Until.UTC().Format(time.RFC3339) + " to start this exchange"
@@ -118,7 +121,7 @@ func (r *Run) Begin(id string) (*sp.Request, error) {
 	}
 	now := r.now()
 	if now.Before(from) {
-		return nil, &WaitError{Until: from}
+		return nil, &WaitError{Until: from, Left: from.Sub(now)}
 	}
 	req, err := r.sp.NewRequest(x.Request, x.ForceAuthn, x.ID, now)
 	if err != nil {
@@ -196,6 +199,9 @@ func (r *Run) Answer(id string, in suite.Answers) error {
 			return fmt.Errorf("%w: %q was completed but not asked for", ErrInput, f)
 		}
 	}
+	if in.Choice && len(in.Asked) < 2 {
+		return fmt.Errorf("%w: a choice needs at least two factors asked for", ErrInput)
+	}
 	if in.Asked == nil {
 		return fmt.Errorf("%w: Q-1 is not answered", ErrInput)
 	}
@@ -228,6 +234,13 @@ func (r *Run) Exchange(id string) (x *suite.Exchange, notBefore time.Time, err e
 	}
 	from, _ := r.notBefore(a, i)
 	return clone(a).Exchanges[i], from, nil
+}
+
+// Reset forgets every attempt.
+func (r *Run) Reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.attempts = nil
 }
 
 // Report judges what there is so far.

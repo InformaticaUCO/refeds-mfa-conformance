@@ -154,6 +154,9 @@ func (r *Report) contradictions() Declarations {
 			d.General = true
 			r.Warnings = append(r.Warnings, id+": the IdP asserted the General identifier, but the declarations say that it offers no MFA")
 		}
+		if id == "S-18" && x.Request == General && (x.asked(SecondFactor) || x.asked(PHRFactor)) {
+			r.Warnings = append(r.Warnings, "S-18: D-3 did not hold: the IdP asked for the second factor. If the device was remembered, do not declare D-3, and R-4.2.4-b will not be applicable")
+		}
 	})
 	return d
 }

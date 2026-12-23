@@ -170,7 +170,7 @@ func TestWholeRunOfConformingIdP(t *testing.T) {
 	}{
 		"all":      {d: all, scenarios: 20},
 		"no PHR":   {d: noPHR, scenarios: 11, na: []string{"R-4.1-c", "R-4.2.2.1-b", "R-4.2.2.1-c", "R-4.2.2.2-a", "R-4.2.3.1-a", "R-4.2.4-b"}},
-		"only PHR": {d: onlyPH, scenarios: 12, na: []string{"R-4.2.2.1-a", "R-4.2.4-b"}},
+		"only PHR": {d: onlyPH, scenarios: 13, na: []string{"R-4.2.2.1-a", "R-4.2.4-b"}},
 		"no MFA": {scenarios: 5, na: []string{
 			"R-4.1-a", "R-4.1-c", "R-4.2.2.1-a", "R-4.2.2.1-b", "R-4.2.2.1-c", "R-4.2.2.2-a", "R-4.2.3.1-a", "R-4.2.3.2-a",
 			"R-4.2.3.2-b", "R-4.2.3.2-c", "R-4.2.4-a", "R-4.2.4-b", "R-4.2.4.1-a", "R-4.2.4.2-a", "R-4.2.4.4-a", "R-4.3-a", "R-4.3-c", "R-4.3-e",
@@ -269,6 +269,8 @@ var breaches = []breach{
 	{name: "Success without an assertion", scenario: "S-04", decide: func(l *fakeidp.Login) { l.Assert(); l.Second = suite.StatusNoAuthnContext }, fails: []string{"R-4.2.6-b", "R-4.2.2.1-d"}, rules: []string{"C-4", "X-3"}},
 	{name: "error with another code", scenario: "S-04", decide: fail(authnFailed), fails: codes, rules: []string{"C-5", "C-6"}},
 	{name: "error without a second code", scenario: "S-06", decide: fail(""), fails: codes, rules: []string{"C-5", "C-6"}},
+	{name: "Responder alone for a strength it does not offer", scenario: "S-06", d: &noPHR, decide: fail(""), fails: codes, rules: []string{"C-5", "C-6"}, also: map[string]suite.Outcome{"R-4.2.2.2-b": suite.Met}},
+	{name: "failed closed without an error", scenario: "S-20", decide: stranded, fails: []string{"R-4.2.2.1-d"}, rules: []string{"X-3"}, also: map[string]suite.Outcome{"R-4.2.2.3-a": suite.Met}},
 	{name: "error with another code, both requested", scenario: "S-07", decide: fail(authnFailed), fails: codes, rules: []string{"C-5"}},
 	{name: "error with another code, step-up", scenario: "S-13", decide: second(fail(authnFailed)), fails: codes, rules: []string{"C-5"}},
 	{name: "vague error, value not of the profile", scenario: "S-21", decide: fail(""), fails: []string{"R-4.2.6-c"}, rules: []string{"C-6"}, also: map[string]suite.Outcome{"R-4.2.6-a": suite.Met}},
@@ -830,5 +832,66 @@ func TestAnonymousMessageDecidesNothing(t *testing.T) {
 		if s := scenario(r.Report(), "S-04"); len(s.Verdicts) > 0 || len(s.NotJudged) == 0 {
 			t.Errorf("%s: %+v", code, s.Verdicts)
 		}
+	}
+}
+
+// The IdP remembers devices, but asks for the second factor when General MFA is requested.
+func TestDeclarationOfRememberedDeviceThatDoesNotHold(t *testing.T) {
+	for _, holds := range []bool{true, false} {
+		r, idp := setup(t, all)
+		idp.Remembered = holds
+		drive(t, r, idp, "S-18", tester{})
+		rep := r.Report()
+		if warned := strings.Contains(strings.Join(rep.Warnings, " "), "D-3 did not hold"); warned == holds {
+			t.Errorf("holds %v: warnings %q", holds, rep.Warnings)
+		}
+		if o := entryOf(rep, "R-4.2.4-b").Outcome; (o == suite.NotJudged) == holds {
+			t.Errorf("holds %v: %s", holds, o)
+		}
+	}
+	d := all
+	d.RememberDevice = false
+	r, idp := setup(t, d)
+	drive(t, r, idp, "S-19", tester{}) // does not need D-3
+	if o := entryOf(r.Report(), "R-4.2.4-b").Outcome; o != suite.NotApplicable {
+		t.Errorf("without D-3: %s", o)
+	}
+}
+
+func TestChoiceChangesNoVerdict(t *testing.T) {
+	judge := func(choice bool) suite.ScenarioReport {
+		r, idp := setup(t, all)
+		return drive(t, r, idp, "S-11", tester{answer: func(i int, a *suite.Answers) {
+			if i == 1 {
+				a.Asked, a.Choice = []suite.Factor{suite.SecondFactor, suite.PHRFactor}, choice
+			}
+		}})
+	}
+	with, without := judge(true), judge(false)
+	if !slices.Equal(with.Verdicts, without.Verdicts) || len(with.Verdicts) == 0 {
+		t.Errorf("%+v\n%+v", with.Verdicts, without.Verdicts)
+	}
+	if !strings.Contains(strings.Join(with.Notes, " "), "choose among") || strings.Contains(strings.Join(without.Notes, " "), "choose among") {
+		t.Errorf("%q %q", with.Notes, without.Notes)
+	}
+	r, _ := setup(t, all)
+	id, _, _ := begin(t, r, "S-04")
+	stop := false
+	if err := r.Answer(id, suite.Answers{Asked: []suite.Factor{suite.Password}, Choice: true, StillTrying: &stop, WayOut: &stop}); !errors.Is(err, ErrInput) {
+		t.Errorf("a choice of one: %v", err)
+	}
+}
+
+func TestReset(t *testing.T) {
+	r, idp := setup(t, all)
+	drive(t, r, idp, "S-03", tester{})
+	id, _, redirect := begin(t, r, "S-03")
+	r.Reset()
+	if s := scenario(r.Report(), "S-03"); s.Attempts != 0 || len(s.Verdicts) > 0 {
+		t.Errorf("%+v", s)
+	}
+	_, msg, _ := idp.SignIn(redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	if _, _, err := r.Receive(id, msg); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a response from before the reset: %v", err)
 	}
 }

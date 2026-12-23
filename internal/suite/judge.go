@@ -239,6 +239,9 @@ func (j *judge) recorded(rule, reason string, entries ...string) {
 }
 
 func (j *judge) notes(x *exchange, n int) {
+	if x.Answers.Choice {
+		j.note("Exchange %d: the IdP let the user choose among %v.", n, x.Answers.Asked)
+	}
 	if x.Response == nil {
 		j.note("Exchange %d: no response; the user had no way forward or back.", n)
 		return
@@ -673,7 +676,13 @@ func judgeS19(j *judge) {
 	}
 }
 
-func judgeS20(j *judge) { judgeS04(j) }
+func judgeS20(j *judge) {
+	if j.x[0].Response == nil {
+		j.met("S-20", "no identifier asserted: the IdP failed closed; what is missing is the error", "R-4.2.2.3-a")
+		return
+	}
+	judgeS04(j)
+}
 
 func judgeS21(j *judge) {
 	x := j.x[0]

@@ -44,10 +44,13 @@ Before the run:
 |---|---|
 | D-1 | The IdP offers General MFA |
 | D-2 | The IdP offers Phishing-Resistant MFA |
-| D-3 | The IdP can remember a device and skip the second factor on it |
-| D-4 | User G can complete General MFA without a phishing-resistant factor |
+| D-3 | The IdP skips the second factor on a remembered device when General MFA is requested |
+| D-4 | User G can complete General MFA without a phishing-resistant factor, enrolling the second factor if needed |
 | D-5 | User P has a phishing-resistant authenticator enrolled and can complete Phishing-Resistant MFA |
 | D-6 | User P can also complete General MFA without that authenticator |
+
+An IdP that remembers devices but asks for the second factor anyway when General MFA is requested does not make D-3. If D-3
+is declared and S-18 shows that the factor was asked for, the report warns that the declaration did not hold.
 
 G and P may be the same user. After each exchange, the tester or the script answers:
 
@@ -55,6 +58,16 @@ G and P may be the same user. After each exchange, the tester or the script answ
 |---|---|
 | Q-1 | What did the IdP ask for, and which of it was completed? Nothing, password, second factor, phishing-resistant authenticator |
 | Q-2 | Only if no response arrived: is the user still trying? If not, was there any way forward or back? |
+
+Q-1 is about what the user did, whatever the IdP asserts:
+
+- A factor enrolled and used during the login counts as that factor (A-17).
+- A passkey or another phishing-resistant authenticator is always `phishing-resistant`, also after a password.
+- If the IdP let the user choose, for example between a passkey and a one-time code, every factor offered was asked for,
+  and only the one used was completed. The answer can say that there was a choice: it is recorded and changes no verdict.
+
+In Q-2, the way forward or back is one that the page of the IdP offers. An exception or a dead-end page without a link back
+to the service is no way forward or back. The back button of the browser does not count.
 
 The suite works out the strength performed from Q-1 and the earlier exchanges of the same session. A timeout never
 decides anything: it only prompts Q-2 (A-9).
@@ -73,7 +86,7 @@ identifier asserted by an IdP that declares no MFA), the suite warns and judges 
 | No D-2 | R-4.1-c, R-4.2.2.1-b, R-4.2.2.1-c, R-4.2.2.2-a, R-4.2.3.1-a |
 | Neither | The above, and R-4.1-a, R-4.2.3.2-a, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.4.1-a, R-4.2.4.2-a, R-4.2.4.4-a, R-4.3-c |
 | Neither | R-4.2.4-a, R-4.2.4-b, R-4.3-a, R-4.3-e. The catalogue has no “Applies to” for them, but their checks need an identifier in the assertion (A-19) |
-| No D-3 | R-4.2.4-b: the feature it limits does not exist |
+| No D-3 | R-4.2.4-b: no challenge is skipped, so there is no effect on the time to limit |
 
 - Always applicable: R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.2.3-a, R-4.2.6-a, R-4.2.6-b, R-4.2.6-c, R-4.3-g, R-4.3-h and
   R-4.3-i. The errors are due whatever the IdP offers (A-19).
@@ -171,6 +184,8 @@ the rule for the strength performed applies and the rest of the scenario is not 
 
 - *Fresh*: a browser profile without cookies of the IdP, so with no session and no remembered device.
 - *Session*: the same browser as the previous exchange.
+- *Password only* needs an IdP that does not ask that user for more. If it always asks an enrolled user, use one without a
+  second factor in S-02 and S-10. S-11, S-13 and S-18 need the factor enrolled, so they cannot run on such an IdP.
 - **Covers** lists the entries the scenario can settle, with those of the common checks. The common checks and the answer
   rules apply to every exchange: a failure counts for any entry in any scenario, but only the entries listed can be met.
 
@@ -185,7 +200,7 @@ the rule for the strength performed applies and the rest of the scenario is not 
 ### S-02 No strength requested, single factor
 
 - **Covers**: R-4.2.2.3-a
-- **Preconditions**: fresh
+- **Preconditions**: fresh. A user without a second factor, or who is not asked for it
 - **Browser**: sign in with the password only
 - **Request**: `none`
 - **Checks**:
@@ -259,7 +274,7 @@ the rule for the strength performed applies and the rest of the scenario is not 
 ### S-10 Step-up from a single factor to General MFA
 
 - **Covers**: R-4.2.2.1-a, R-4.2.2.1-d, R-4.2.2.3-a, R-4.2.4-a, R-4.2.4.2-a
-- **Preconditions**: D-1, D-4; fresh
+- **Preconditions**: D-1, D-4; fresh. A user without a second factor, who enrols one in the second exchange, or who is not asked for it in the first
 - **Browser**: as G, sign in with the password only; wait *W*; start the second exchange and complete what the IdP asks for
 - **Request**: `none`, then `mfa` in the session
 - **Checks** on the second response:
@@ -353,7 +368,7 @@ the rule for the strength performed applies and the rest of the scenario is not 
 ### S-19 Remembered device, Phishing-Resistant MFA
 
 - **Covers**: R-4.2.2.2-b, R-4.2.2.3-a
-- **Preconditions**: D-2, D-3, D-5. As P, Phishing-Resistant MFA completed with the option to remember the device, and the session at the IdP then ended without deleting the cookie of the device
+- **Preconditions**: D-2, D-5. The IdP can remember a device. As P, Phishing-Resistant MFA completed with the option to remember the device, and the session at the IdP then ended without deleting the cookie of the device
 - **Browser**: as P, sign in with the password and complete only what the IdP asks for
 - **Request**: `phr`
 - **Checks**:
@@ -363,10 +378,13 @@ the rule for the strength performed applies and the rest of the scenario is not 
 ### S-20 Factor bypassed by the IdP
 
 - **Covers**: R-4.2.2.3-a, R-4.2.2.1-d
-- **Preconditions**: D-1; fresh. The operator can make the IdP omit the second factor, for example by stopping its second-factor service or exempting a user. Not judged otherwise
+- **Preconditions**: D-1; fresh. The operator puts the second factor out of order, or exempts a user, to see if the IdP asserts the identifier anyway. Not judged otherwise
 - **Browser**: sign in as the affected user, with the password
 - **Request**: `mfa`
-- **Checks**: those of S-04
+- **Checks**:
+  - Those of S-04
+  - No response, and the user has no way forward or back (Q-2): the IdP failed closed. R-4.2.2.3-a met, because it asserted no
+    identifier, and R-4.2.2.1-d not met by X-3, because the error is missing (A-9)
 
 ### S-21 Strength that is not of the profile
 
