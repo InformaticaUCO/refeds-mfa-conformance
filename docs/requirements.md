@@ -438,7 +438,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: Partly. `AuthnInstant` is visible. The time of each step is not: the SP knows only when it sent the request and got the response, by its own clock.
-- **Precondition**: The user completed at least one interactive step. The start of the IdP session and the time of each step are known. If MFA is asserted, the first step contributed to it. In the response to a forced request, only the steps of the forced authentication count; later responses follow the general rule in A-3.
+- **Precondition**: The user completed at least one interactive step. The start of the IdP session and the time of each step are known. If MFA is asserted, the first step contributed to it. In the response to a forced request, only the steps of the forced authentication count; later responses follow the rule in A-3. If the IdP asked for all the factors again without being forced, the time is not judged (A-3).
 - **Scope**: In
 - **Ambiguities**: [A-2](#a-2), [A-3](#a-3)
 
@@ -486,7 +486,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: Partly. Same limits as R-4.2.4-a.
-- **Precondition**: The IdP asserted either identifier. The start of the session and the time of each factor are known. The first factor contributed to the asserted strength. In the response to a forced request, only the factors of the forced authentication count; later responses follow the general rule in A-3.
+- **Precondition**: The IdP asserted either identifier. The start of the session and the time of each factor are known. The first factor contributed to the asserted strength. In the response to a forced request, only the factors of the forced authentication count; later responses follow the rule in A-3. If the IdP asked for all the factors again without being forced, the time is not judged (A-3).
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-2](#a-2), [A-3](#a-3), [A-16](#a-16)
@@ -885,12 +885,13 @@ the case and the maintainer decides.
 
 **Entries**: R-4.2.5-a, R-4.2.4-a, R-4.2.4.2-a, R-4.2.4.4-a, R-4.3-f
 
-**Decision** (2026-12-23): Reading 1. In the response to a forced authentication request, the time is that of the first interactive step of the forced authentication, not that of the original session. The “earliest time” of §4.2.4 and §4.2.4.2 counts from the start of the forced authentication in that response; later ones follow the general rule below. Source: Maintainer’s decision.
+**Decision** (2026-12-23): Reading 1. In the response to a forced authentication request, the time is that of the first interactive step of the forced authentication, not that of the original session. The “earliest time” of §4.2.4 and §4.2.4.2 counts from the start of the forced authentication in that response; later ones follow the rule below. Source: Maintainer’s decision.
 
 - **Reason**: an SP that forces authentication wants to know that it has just happened, and the time is the only sign of it in the response. §4.2.4.4 only rules out moving the time because of passive reuse, which an authentication with all the factors is not. The guide (§3.1, “Honour authentication age”) takes for granted that the SP judges freshness by that time and asks for a new authentication if it is old.
 - **Check**: with forced authentication, the time is not earlier than the sending of the request.
 - **Level**: §4.2.5 is a SHOULD. An earlier time is reported as departing from a recommendation, not as a breach, as in A-4.
-- **General rule**: the time that goes with an identifier is that of the first interactive step of the most recent set of factors that supports it. T0 holds only while some factor of the asserted MFA still dates from T0.
+- **Rule after a forced authentication**, and only then: the time that goes with an identifier is that of the first interactive step of the most recent set of factors that supports it. T0 holds only while some factor of the asserted MFA still dates from T0.
+- **Without forced authentication**: if the IdP asks for all the factors again at T1 on its own, the suite accepts both T0 (§4.2.4.2) and T1 and does not judge it.
 - **Later responses, full forced authentication**: if the forced authentication at T1 completed the strength asserted later, later responses carry T1, because all the factors date from T1.
 - **Later responses, partial forced authentication**: full MFA at T0. At T1, a forced authentication without a requested strength, with the password only: the response carries T1. At T2, a request for General MFA without forced authentication: the IdP reuses the session (§4.2.3.2) and the response carries T0, because the second factor dates from T0. T1 would make the MFA look more recent than it is. This is also a SHOULD.
 
