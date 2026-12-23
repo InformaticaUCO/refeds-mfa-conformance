@@ -46,8 +46,8 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 
 | Observable | Entries | In | Manual check | Out |
 |---|---|---|---|---|
-| Yes | 21 | 17 | 0 | 4 |
-| Partly | 12 | 11 | 0 | 1 |
+| Yes | 19 | 15 | 0 | 4 |
+| Partly | 14 | 13 | 0 | 1 |
 | No | 26 | 0 | 16 | 10 |
 
 ## Section 3: definitions
@@ -331,8 +331,8 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.2.2.1
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place. When the IdP knows on its own that it cannot satisfy the request, no response is a breach (A-9).
-- **Precondition**: The SP requested only General MFA. The IdP performed neither General nor Phishing-Resistant MFA, for example because the user completed a single factor on a device that is not remembered. Either the IdP knew it on its own, without the user, or it answered the SP. If it depends on the user and the SP gets no answer, only R-4.2.6-a applies (A-9).
+- **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place, which is a breach. If no response arrives, the SP cannot tell “not yet” from “never” without a timeout and an operator (A-9).
+- **Precondition**: The SP requested only General MFA. The IdP performed neither General nor Phishing-Resistant MFA, for example because the user completed a single factor on a device that is not remembered. The IdP could send a response, and the user is no longer trying (A-9). The cause does not matter.
 - **Scope**: In
 - **Ambiguities**: [A-1](#a-1), [A-8](#a-8), [A-9](#a-9)
 
@@ -356,8 +356,8 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.2.2.2
 - **Level**: MUST
 - **Binds**: IdP
-- **Observable**: Yes. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place. When the IdP knows on its own that it cannot satisfy the request, no response is a breach (A-9).
-- **Precondition**: The SP requested only Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only, or a remembered device replaced the phishing-resistant factor. Either the IdP knew it on its own, without the user, or it answered the SP. If it depends on the user and the SP gets no answer, only R-4.2.6-a applies (A-9).
+- **Observable**: Partly. An error is visible in `<samlp:Status>`, and so is an assertion returned in its place, which is a breach. If no response arrives, the SP cannot tell “not yet” from “never” without a timeout and an operator (A-9).
+- **Precondition**: The SP requested only Phishing-Resistant MFA. The IdP did not perform it: the user completed a single factor, or General MFA only, or a remembered device replaced the phishing-resistant factor. The IdP could send a response, and the user is no longer trying (A-9). The cause does not matter.
 - **Scope**: In
 - **Ambiguities**: [A-1](#a-1), [A-7](#a-7), [A-9](#a-9), [A-19](#a-19)
 
@@ -562,8 +562,8 @@ Levels after the decisions under [Ambiguities](#ambiguities). [Keyword check](#k
 - **Section**: 4.2.6
 - **Level**: SHOULD
 - **Binds**: IdP
-- **Observable**: Partly. An error response is visible. If none arrives, the SP cannot tell whether the IdP offered the user a way back.
-- **Precondition**: The SP requested a strength that the IdP cannot satisfy because of the user: they lack the factor or fail it. If the IdP knows on its own, the MUST of §4.2.2 applies instead (A-9).
+- **Observable**: Partly. An error response is visible. If none arrives, the SP cannot tell “not yet” from “never” without a timeout and an operator (A-9).
+- **Precondition**: The IdP cannot satisfy the requested strength, in a case that §4.2.2.1 and §4.2.2.2 do not cover; where they do, their MUST applies instead (A-9).
 - **Scope**: In
 - **Ambiguities**: [A-9](#a-9)
 
@@ -1005,9 +1005,10 @@ the case and the maintainer decides.
 
 **Entries**: R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.6-a
 
-**Decision** (2026-12-23): Reading 2, with the limit made precise. If the IdP knows on its own, without the user, that it cannot satisfy the request (for example, it does not offer the requested strength), returning the error is reasonably possible and the MUST of §4.2.2 applies: no error is a breach. If it depends on the user (who lacks the factor, fails it, or can enrol or recover it), it is not a MUST: the IdP may keep the user on its pages while they try. Offering a way back to the SP with the error is then the recommendation of §4.2.6; not having one is reported as departing from a SHOULD, not as a breach. In either case, if the IdP answers the SP without having performed the requested MFA, the answer must be the error (MUST of §4.2.2). An assertion with another value is a breach: the SP did not get what it asked for and, if the IdP could answer, returning the error was reasonably possible. Source: Maintainer’s decision.
+**Decision** (2026-12-23): Reading 2. “Reasonably possible” means that sending the response is technically possible. If the SP requested General or Phishing-Resistant MFA, the IdP does not perform it and it can send a response, the error is a MUST, whatever the cause (§4.2.2). §4.2.6 is the general recommendation for the cases that §4.2.2.1 and §4.2.2.2 do not cover. If the IdP answers the SP without having performed the requested MFA, the answer must be the error; an assertion with another value is a breach. Source: Maintainer’s decision, revised after an independent review against the profile.
 
-- **Reason**: the text makes the MUST conditional on “if it is reasonably possible” and repeats it as a SHOULD in §4.2.6. The IdP cannot know when the user has given up, and an automatic error at the first failure would expel someone who was about to succeed.
+- **Reason**: the text does not distinguish between causes. A MUST limited to what the IdP cannot do by itself, without the user, is not in it.
+- **While the user is still trying** (retrying a code, enrolling or recovering a factor), the IdP has not yet failed to satisfy the request and there is nothing to judge.
 - **Content of the error**: when the IdP returns it, A-10 applies.
 
 ### A-10
