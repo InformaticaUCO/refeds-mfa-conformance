@@ -427,3 +427,16 @@ func TestHintsFollowFromTheEvidence(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestCompletedInWords(t *testing.T) {
+	either := []suite.Factor{suite.Password, suite.PHRFactor}
+	for want, a := range map[string]suite.Answers{
+		"Nothing: the IdP did not ask.": {},
+		"Nothing of what the IdP offered: the password or the phishing-resistant authenticator.": {Asked: either, Choice: true},
+		"The password, chosen among what the IdP offered.":                                       {Asked: either, Completed: pw, Choice: true},
+	} {
+		if got := completed(&a); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}

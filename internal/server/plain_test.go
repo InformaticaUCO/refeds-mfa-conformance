@@ -99,7 +99,7 @@ func TestTasks(t *testing.T) {
 		played("S-04", turn{gen, pw, &suite.Observation{Refusal: "invalid signature"}}),
 		played("S-08", turn{res, res, fails(suite.StatusNoAuthnContext)}))
 	todo := newReportView(r).Tasks
-	if got := scenariosOf(todo); !slices.Equal(got, []string{"Repeat: S-03", "Repeat: S-04", "Run: S-14 S-06 S-07 S-10 S-17 S-21 S-09 S-20", "Declare: S-08"}) {
+	if got := scenariosOf(todo); !slices.Equal(got, []string{"Repeat: S-03", "Repeat: S-04", "Run: S-06 S-07 S-09 S-10 S-14 S-17 S-20 S-21", "Declare: S-08"}) {
 		t.Errorf("%q", got)
 	}
 	var ids []string
@@ -108,9 +108,6 @@ func TestTasks(t *testing.T) {
 			ids = append(ids, i.ID)
 			if i.ID == "S-04" && !strings.Contains(i.Detail, "invalid signature") {
 				t.Errorf("why was it refused? %+v", i)
-			}
-			if i.ID == "S-14" && i.Settles == 0 {
-				t.Errorf("S-14 would settle requirements without a result: %+v", i)
 			}
 		}
 	}

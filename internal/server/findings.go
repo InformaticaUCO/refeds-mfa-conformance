@@ -546,7 +546,9 @@ func completed(a *suite.Answers) string {
 		return "Nothing: the IdP did not ask."
 	case a.Choice && did != "":
 		return capital(did) + ", chosen among what the IdP offered."
-	case missed == "" || a.Choice:
+	case a.Choice:
+		return "Nothing of what the IdP offered: " + missed + "."
+	case missed == "":
 		return capital(did) + "."
 	case did == "":
 		return "Nothing: not " + missed + ", which the IdP asked for."

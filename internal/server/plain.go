@@ -211,7 +211,6 @@ type task struct {
 
 type taskItem struct {
 	ID, Title, Detail string
-	Settles           int // requirements without a result that the scenario covers
 }
 
 var declarationTexts = map[string]string{
@@ -253,7 +252,6 @@ func newTasks(r *suite.Report) (tasks []task, stuck []suite.EntryReport) {
 		only := false // to settle something, there is nothing else to do
 		for _, e := range covers[s.ID] {
 			if open[e] {
-				item.Settles++
 				only = only || !waiting[e]
 			}
 		}
@@ -271,9 +269,6 @@ func newTasks(r *suite.Report) (tasks []task, stuck []suite.EntryReport) {
 	}
 	order := []action{doAgain, finish, runFirst, declare}
 	slices.SortStableFunc(tasks, func(a, b task) int { return slices.Index(order, a.Action) - slices.Index(order, b.Action) })
-	for _, t := range tasks {
-		slices.SortStableFunc(t.Items, func(a, b taskItem) int { return b.Settles - a.Settles })
-	}
 	for _, t := range tasks {
 		for _, i := range t.Items {
 			for _, e := range covers[i.ID] {
