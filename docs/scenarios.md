@@ -75,7 +75,9 @@ Q-1 is about what the user did, whatever the IdP asserts:
 - A factor enrolled and used during the login counts as that factor (A-17).
 - A passkey or another phishing-resistant authenticator is always `phishing-resistant`, also after a password.
 - If the IdP let the user choose, for example between a passkey and a one-time code, every factor offered was asked for,
-  and only the one used was completed. The answer can say that there was a choice: it is recorded and changes no verdict.
+  and only the one used was completed. The answer can say that there was a choice. It is recorded, and matters only with a
+  remembered device (S-18 and S-19): if the user chose the password, the alternative was not a second factor asked for. If
+  the answer leaves two of them unused, they may also be the choice of a second step, and S-18 is not judged until the answers are corrected.
 
 In Q-2, the way forward or back is one that the page of the IdP offers. An exception or a dead-end page without a link back
 to the service is no way forward or back. The back button of the browser does not count.

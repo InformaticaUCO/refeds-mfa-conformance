@@ -357,6 +357,54 @@ func TestSecondFactorAlone(t *testing.T) {
 	})
 }
 
+// An alternative that the user did not choose is not a second factor asked for.
+func TestUnusedAlternative(t *testing.T) {
+	g, p := assertion(at(0, 5*time.Second), GeneralID), assertion(at(0, 5*time.Second), PHRID)
+	either := []Factor{Password, PHRFactor}
+	s18 := func(choice bool, asked, done []Factor, o *Observation) *Attempt {
+		return &Attempt{Scenario: "S-18", Exchanges: []*Exchange{
+			{Request: None, Sent: at(0, 0), Received: at(0, 20*time.Second), Response: assertion(at(0, 5*time.Second), passOnly), Answers: &Answers{Asked: pw, Completed: pw}},
+			{Request: General, Sent: at(1, 0), Received: at(1, 20*time.Second), Response: o, Answers: &Answers{Asked: asked, Completed: done, Choice: choice}},
+		}}
+	}
+	for _, tt := range []struct {
+		name  string
+		a     *Attempt
+		want  Outcome // of R-4.2.2.1-a
+		fails []string
+		why   string
+		warns bool
+	}{
+		{"password chosen", s18(true, either, pw, g), Permissive, nil, "password was asked for again", false},
+		{"password chosen, no identifier", s18(true, either, pw, assertion(at(1, 0), passOnly)), NotJudged, []string{"R-4.2.2.1-d"}, "", false},
+		{"declined, not an alternative", s18(false, either, pw, g), NotJudged, []string{"R-4.2.2.1-d"}, "no factor was skipped", true},
+		{"nothing chosen", s18(true, []Factor{SecondFactor, PHRFactor}, nil, g), NotJudged, []string{"R-4.2.2.1-d"}, "no factor was skipped", true},
+		{"unclear what was the alternative", s18(true, Factors, pw, g), NotJudged, nil, "do not tell whether a second factor was asked for", false},
+		{"second factor completed", s18(true, Factors, gen, g), Met, nil, "no factor was skipped", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rep := reportOf(minute.Declarations, tt.a)
+			r := Find("S-18").Judge(minute, tt.a.Exchanges)
+			if got := failures(r); !slices.Equal(got, tt.fails) {
+				t.Errorf("failed %v, want %v", got, tt.fails)
+			}
+			if o := outcome(r, "R-4.2.2.1-a"); o != tt.want {
+				t.Errorf("R-4.2.2.1-a: %s", o)
+			}
+			if why := strings.Join(r.Pending, "; "); !strings.Contains(why, tt.why) || tt.why == "" && why != "" {
+				t.Errorf("not judged: %q", why)
+			}
+			if len(rep.Warnings) > 0 != tt.warns {
+				t.Errorf("warnings %q", rep.Warnings)
+			}
+		})
+	}
+	x := Exchange{Request: PHR, Sent: at(0, 0), Received: at(0, 20*time.Second), Response: p, Answers: &Answers{Asked: either, Completed: pw, Choice: true}}
+	if f := failures(Find("S-19").Judge(minute, []*Exchange{&x})); !slices.Equal(f, []string{"R-4.2.2.2-b", "R-4.2.2.3-a"}) {
+		t.Errorf("S-19: the device replaced the authenticator, but failed %v", f)
+	}
+}
+
 func errorWith(ref string) *Observation {
 	o := assertion(at(0, 5*time.Second), ref)
 	o.Status = other

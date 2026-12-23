@@ -245,7 +245,8 @@ For each exchange, in order:
    - A factor enrolled and used during the login counts as that factor.
    - A passkey is `phishing-resistant`, also after a password.
    - If the IdP let the user choose, put all it offered in `asked` and the one used in `completed`,
-     and add `"choice": true`. It is recorded and changes no result.
+     and add `"choice": true`. In S-18 and S-19, what was offered instead of the password is then not taken
+     for a second factor asked for. In the other scenarios it changes no result.
 
    If no valid response arrived, a refused one included, add `"still_trying": false` and `"way_out"`, which says if the page of the
    IdP offered any way forward or back. An exception or a dead-end page without a link back to the

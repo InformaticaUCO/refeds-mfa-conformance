@@ -59,7 +59,7 @@ var Factors = []Factor{Password, SecondFactor, PHRFactor}
 type Answers struct {
 	Asked       []Factor `json:"asked"`
 	Completed   []Factor `json:"completed"`
-	Choice      bool     `json:"choice,omitempty"` // Asked are alternatives; recorded only
+	Choice      bool     `json:"choice,omitempty"` // Asked are alternatives
 	StillTrying *bool    `json:"still_trying,omitempty"`
 	WayOut      *bool    `json:"way_out,omitempty"`
 }
