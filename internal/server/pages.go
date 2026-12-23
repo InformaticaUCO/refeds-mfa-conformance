@@ -20,7 +20,7 @@ type homeView struct {
 	Saved   []run.Saved
 }
 
-func (h *server) index(w http.ResponseWriter, _ *http.Request) {
+func (h *server) index(w http.ResponseWriter, r *http.Request) {
 	version, _ := h.version() // before the content, so that a change in between is not missed
 	saved, err := h.reports.List()
 	if err != nil {
@@ -28,6 +28,10 @@ func (h *server) index(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	current, open := h.reports.Current()
+	if !open && len(saved) == 0 && !h.config.View().Ready {
+		http.Redirect(w, r, "/configuration", http.StatusSeeOther)
+		return
+	}
 	rep := current.Report()
 	b := newBoard(current.Settings(), rep)
 	w.Header().Set("Content-Security-Policy", liveCSP)

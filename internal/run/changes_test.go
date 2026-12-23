@@ -2,9 +2,13 @@ package run
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/crewjam/saml/samlsp"
+
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/fakeidp"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
 )
 
@@ -87,6 +91,28 @@ func TestEveryChangeIsAnnounced(t *testing.T) {
 		_, err := rs.Continue(first)
 		must(err)
 	})
+	configure := func(setup Setup) {
+		_, open := rs.Setup()
+		_, err := rs.Configure(setup, open)
+		must(err)
+	}
+	same, _ := rs.Setup()
+	same.Settings.Tolerance = time.Second
+	announces("settings of the open report", true, func() { configure(same) })
+	announces("a change in the report after them", true, func() {
+		_, _, err := rs.Start("S-03")
+		must(err)
+	})
+	other := same
+	md := strings.Replace(string(idp.Metadata()), fakeidp.EntityID, "https://other.example.org/idp", 1)
+	e, err := samlsp.ParseMetadata([]byte(md))
+	must(err)
+	other.SP, err = same.SP.With(e, false)
+	must(err)
+	announces("another IdP, which closes the report", true, func() { configure(other) })
+	announces("settings with no report open", true, func() { configure(same) })
+	_, err = rs.New()
+	must(err)
 	must(os.RemoveAll(dir))
 	must(os.WriteFile(dir, nil, 0o600))
 	announces("a change that is not saved", false, func() {

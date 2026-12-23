@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/crewjam/saml"
 
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/config"
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/configure"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/run"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/server"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/sp"
@@ -34,9 +36,11 @@ const (
 	exitError  = 2
 )
 
+const defaultFile = "config.json"
+
 func main() {
-	path := flag.String("config", "config.json", "configuration `file`")
-	exposed := flag.Bool("allow-remote", false, "accept a listen address that other machines can reach: there is no access control")
+	path := flag.String("config", "", "configuration `file`, which has to exist (default config.json, which the web makes if there is none)")
+	exposed := flag.Bool("allow-remote", false, "accept a listen address that other machines can reach: there is no access control, so the web cannot change the configuration")
 	metadata := flag.Bool("metadata", false, "print the metadata of the SP and exit, making its key if there is none")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -54,6 +58,23 @@ func main() {
 	os.Exit(code)
 }
 
+// load reads the file. Only the default one may be missing, so that a mistyped path is never taken for a first start.
+func load(path string) (*config.Config, error) {
+	name := path
+	if name == "" {
+		name = defaultFile
+	}
+	c, err := config.Load(name)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return c, err
+	}
+	if path != "" {
+		return nil, fmt.Errorf("%w. Make it from config.example.json, or leave out -config and -allow-remote to do it in the browser", err)
+	}
+	log.Printf("there is no %s here, so this is a first start: it will be made when you save the configuration in the browser", defaultFile)
+	return config.Default(name)
+}
+
 // options of the SP. Without the metadata of the IdP, idp is nil.
 func options(c *config.Config, idp *saml.EntityDescriptor) (sp.Options, error) {
 	key, cert, err := c.KeyPair()
@@ -65,7 +86,7 @@ func options(c *config.Config, idp *saml.EntityDescriptor) (sp.Options, error) {
 
 // printMetadata lets the operator register the SP before the first run, even with no metadata of the IdP yet.
 func printMetadata(ctx context.Context, path string, w io.Writer) (int, error) {
-	c, err := config.Load(path)
+	c, err := load(path)
 	if err != nil {
 		return exitError, err
 	}
@@ -90,7 +111,10 @@ func printMetadata(ctx context.Context, path string, w io.Writer) (int, error) {
 
 // serve runs until ctx is done, and then writes the report that is open, if any.
 func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
-	c, err := config.Load(path)
+	if path == "" && allowRemote {
+		path = defaultFile // nobody could make it in the browser
+	}
+	c, err := load(path)
 	if err != nil {
 		return exitError, err
 	}
@@ -100,9 +124,14 @@ func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 		}
 		log.Printf("WARNING: other machines may reach %s, and the suite has no access control", c.Listen)
 	}
-	idp, err := c.Metadata(ctx)
-	if err != nil {
-		return exitError, err
+	var idp *saml.EntityDescriptor // if there is none yet, the web asks for it
+	if c.IdPMetadata != "" || allowRemote {
+		if idp, err = c.Metadata(ctx); err != nil {
+			if allowRemote {
+				err = fmt.Errorf("%w. With -allow-remote the web cannot change it: edit the configuration file, as in config.example.json", err)
+			}
+			return exitError, err
+		}
 	}
 	o, err := options(c, idp)
 	if err != nil {
@@ -112,7 +141,7 @@ func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 	if err != nil {
 		return exitError, err
 	}
-	reports := run.NewReports(c.RunsDir, suite.Settings{Declarations: c.Declarations, Tolerance: c.Allowance}, s, idp.EntityID, time.Now)
+	reports := run.NewReports(c.RunsDir, run.Setup{Settings: suite.Settings{Declarations: c.Declarations, Tolerance: c.Allowance}, SP: s, Source: c.MetadataURL()}, time.Now)
 
 	save := func(rep *suite.Report) ([]string, error) { return write(c.ReportDir, rep) }
 
@@ -121,11 +150,15 @@ func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 	if err != nil {
 		return exitError, err
 	}
-	srv := &http.Server{Handler: server.New(reports, s, c.Base, c.Listen, save), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second,
+	srv := &http.Server{Handler: server.New(reports, configure.New(c, reports, allowRemote), c.Base, c.Listen, save), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx }} // Shutdown waits for the streams of the pages, and this ends them
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(l) }()
-	log.Printf("IdP %s. Open %s and register the SP with %s", idp.EntityID, c.Base, c.Base.JoinPath("saml", "metadata"))
+	if idp == nil {
+		log.Printf("no IdP yet. Open %s to set up the test", c.Base)
+	} else {
+		log.Printf("IdP %s. Open %s and register the SP with %s", idp.EntityID, c.Base, c.Base.JoinPath("saml", "metadata"))
+	}
 
 	var serveErr error
 	select {

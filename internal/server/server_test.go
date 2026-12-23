@@ -22,6 +22,8 @@ import (
 	"github.com/crewjam/saml"
 	"github.com/crewjam/saml/samlsp"
 
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/config"
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/configure"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/fakeidp"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/run"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/sp"
@@ -40,8 +42,6 @@ type client struct {
 	dir     string
 	reboot  func() // starts the suite again, with the same files
 	handler func() http.Handler
-
-	settings *suite.Settings // for the next reboot
 }
 
 func setup(t *testing.T) *client { return setupWith(t, false) }
@@ -64,18 +64,22 @@ func setupWith(t *testing.T, sign bool) *client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := &suite.Settings{Declarations: suite.Declarations{General: true, PHR: true, RememberDevice: true, UserG: true, UserP: true, UserPGeneral: true}, Tolerance: time.Minute}
+	settings := suite.Settings{Declarations: suite.Declarations{General: true, PHR: true, RememberDevice: true, UserG: true, UserP: true, UserPGeneral: true}, Tolerance: time.Minute}
 	c := &client{t: t}
 	dir := filepath.Join(t.TempDir(), "runs")
+	file, err := config.Default(filepath.Join(filepath.Dir(dir), "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	reboot := func() {
-		rs := run.NewReports(dir, *settings, s, fakeidp.EntityID, clock.Now)
-		h = New(rs, s, base, base.Host, func(rep *suite.Report) ([]string, error) {
+		rs := run.NewReports(dir, run.Setup{Settings: settings, SP: s}, clock.Now)
+		h = New(rs, configure.New(file, rs, false), base, base.Host, func(rep *suite.Report) ([]string, error) {
 			c.saved = append(c.saved, rep)
 			return []string{"/dir/report.html", "/dir/report.json"}, c.saveErr
 		})
 	}
 	reboot()
-	*c = client{t: t, base: srv.URL, idp: idp, settings: settings, dir: dir, reboot: reboot, handler: func() http.Handler { return h }, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	*c = client{t: t, base: srv.URL, idp: idp, dir: dir, reboot: reboot, handler: func() http.Handler { return h }, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	return c
 }
 

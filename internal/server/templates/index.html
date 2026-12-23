@@ -1,8 +1,9 @@
 {{template "live-head" "Scenarios"}}
 <main data-version="{{.Version}}">
 <h1 tabindex="-1">REFEDS MFA conformance</h1>
-<p class="about">IdP under test: <code>{{.Report.IdP}}</code></p>
+<p class="about">{{if .Report.IdP}}IdP under test: <code>{{.Report.IdP}}</code>{{else}}No IdP yet: <a href="/configuration">set up the test</a>.{{end}}</p>
 <ul class="links">
+<li><a href="/configuration">Configuration</a></li>
 <li><a href="/saml/metadata">SP metadata</a></li>
 {{if .Open}}<li><a href="/report">Report</a></li>
 <li><a href="/report.html" download>Download report.html</a></li>

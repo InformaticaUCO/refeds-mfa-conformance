@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/fakeidp"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
 )
 
@@ -39,6 +40,53 @@ func (c *client) shows(name, page string, want, not []string) {
 	}
 }
 
+func (c *client) configure(edit map[string]any) {
+	c.t.Helper()
+	if code := c.json(http.MethodPost, "/api/configuration", edit, nil); code != http.StatusOK {
+		c.t.Fatalf("configuration: %d", code)
+	}
+}
+
+// A change of the configuration reaches the pages, also if it closes the report they show.
+func TestConfigurationRefreshesThePages(t *testing.T) {
+	c := fresh(t, false)
+	events := listen(t.Context(), t, c.base)
+	last := event(t, events)
+	changed := func(name string) {
+		t.Helper()
+		// A change that is also saved in the report may come as two events.
+		for v := event(t, events); ; v = event(t, events) {
+			if v == last {
+				t.Errorf("%s: nothing new", name)
+			}
+			last = v
+			if strings.Contains(c.page("/"), `data-version="`+v+`"`) {
+				return
+			}
+		}
+	}
+	c.configure(map[string]any{"idp_metadata_xml": string(c.idp.Metadata()), "declarations": map[string]bool{"D-1": true, "D-4": true}})
+	changed("first configuration")
+	c.shows("ready", c.page("/"), []string{`href="/configuration"`, "New report"}, []string{"No IdP yet"})
+	c.post("/reports", nil)
+	changed("new report")
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/S-03/attempts", nil, &a)
+	changed("attempt")
+	c.shows("available", c.page("/scenarios/S-03"), []string{`id="address"`}, nil)
+
+	c.configure(map[string]any{"declarations": map[string]bool{}})
+	changed("declarations")
+	c.shows("withdrawn", c.page("/scenarios/S-03"), []string{"Not available", "does not count"}, []string{`id="address"`})
+	c.shows("home", c.page("/"), []string{`href="/configuration"`, "of 5 scenarios done"}, nil)
+
+	c.configure(map[string]any{"idp_metadata_xml": strings.Replace(string(c.idp.Metadata()), fakeidp.EntityID, otherIdP, 1)})
+	changed("another IdP")
+	c.shows("home, closed", c.page("/"), []string{otherIdP, "continue a saved one", "/continue"}, []string{"scenarios/S-03"})
+	c.shows("scenario, closed", c.page("/scenarios/S-02"), []string{"No report is open", "data-version="}, nil)
+	c.shows("report, closed", c.page("/report"), []string{"No report is open", "data-version="}, nil)
+}
+
 func TestHomeAsPanel(t *testing.T) {
 	c := setup(t)
 	c.shows("no report", c.page("/"), []string{"New report"}, []string{"/report.html", `href="/report"`, "Next scenario", "/scenarios/"})
@@ -52,11 +100,7 @@ func TestHomeAsPanel(t *testing.T) {
 	c.json(http.MethodPost, "/api/exchanges/"+a.Exchanges[0].ID+"/answers", password, nil)
 	c.shows("done", c.page("/"), []string{"1 of 20 scenarios done", "Go to S-02", `href="/report?outcome=met"`}, nil)
 
-	c.settings.Declarations = suite.Declarations{}
-	c.reboot()
-	var list []struct{ ID string }
-	c.json(http.MethodGet, "/api/reports", nil, &list)
-	c.post("/reports/"+list[0].ID+"/continue", nil)
+	c.configure(map[string]any{"declarations": map[string]bool{}})
 	c.shows("fewer declarations", c.page("/"), []string{"Needs D-1, D-4"}, nil)
 }
 
@@ -193,11 +237,7 @@ func TestStaleAttemptIsVisible(t *testing.T) {
 	if p := c.page("/report") + c.page("/") + c.page("/scenarios/S-10"); strings.Contains(p, "no longer count") || strings.Contains(p, "does not count") {
 		t.Error("they fit")
 	}
-	c.settings.Tolerance, c.settings.Declarations.PHR = 5*time.Minute, false
-	c.reboot()
-	var list []struct{ ID string }
-	c.json(http.MethodGet, "/api/reports", nil, &list)
-	c.post("/reports/"+list[0].ID+"/continue", nil)
+	c.configure(map[string]any{"clock_tolerance": "5m", "declarations": map[string]bool{"D-1": true, "D-3": true, "D-4": true, "D-5": true, "D-6": true}})
 
 	_, file, _ := c.do(http.MethodGet, "/report.html", "", "")
 	for name, p := range map[string]string{"page": c.page("/report"), "file": file} {
