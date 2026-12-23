@@ -171,7 +171,7 @@ func (r *Report) each(f func(id string, x *exchange, done []Factor, known bool))
 			if x.Answers != nil {
 				done = slices.Concat(done, x.Answers.Completed)
 			}
-			if x := (&exchange{Exchange: x}); x.unready() == "" {
+			if x := newExchange(x); x.unready() == "" {
 				known = known && (!x.Restarted || x.askedAgain(earlier))
 				f(s.ID, x, done, known)
 			} else {

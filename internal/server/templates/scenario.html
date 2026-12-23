@@ -86,7 +86,8 @@ Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed:
 <p class="hint">Leave all empty if it asked for nothing. A factor enrolled and used here counts. A passkey is phishing-resistant, also after a password.</p>
 <label><input type="checkbox" name="choice"{{if .Choice}} checked{{end}}> It offered these as alternatives: “asked for” is all it offered, and “completed” the one used</label></fieldset>
 {{if not .X.Answered}}<fieldset><legend>Q-2. No response has arrived. Is the user still trying?</legend>
-<label><input type="radio" name="q2" value="trying" required{{if eq .Q2 "trying"}} checked{{end}}> Yes</label>
+{{if .X.Response}}<p class="hint">The refused message does not count as a response. Answer about the page of the IdP, not about that refusal.</p>
+{{end}}<label><input type="radio" name="q2" value="trying" required{{if eq .Q2 "trying"}} checked{{end}}> Yes</label>
 <label><input type="radio" name="q2" value="way"{{if eq .Q2 "way"}} checked{{end}}> No, but there was a way forward or back</label>
 <label><input type="radio" name="q2" value="stranded"{{if eq .Q2 "stranded"}} checked{{end}}> No, and there was no way forward or back, for example an error page without a link back to the service</label>
 </fieldset>{{end}}

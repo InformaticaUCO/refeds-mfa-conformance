@@ -498,3 +498,18 @@ func TestMetadata(t *testing.T) {
 		t.Errorf("%d %s", code, body)
 	}
 }
+
+func TestStateOfAnExchange(t *testing.T) {
+	refused := &suite.Observation{Refusal: "wrong audience"}
+	for want, x := range map[string]*suite.Exchange{
+		"not started": {},
+		"waiting":     {Sent: clock},
+		"refused":     {Sent: clock, Response: refused, Answers: &suite.Answers{StillTrying: &yes}},
+		"abandoned":   {Sent: clock, Response: refused, Answers: &suite.Answers{StillTrying: &no, WayOut: &no}},
+		"received":    {Sent: clock, Response: arrived},
+	} {
+		if got := state(x); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}

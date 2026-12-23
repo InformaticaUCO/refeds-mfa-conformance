@@ -97,8 +97,11 @@ func drive(t *testing.T, r *Run, idp *fakeidp.IdP, id string, who tester) suite.
 		if login.NoResponse {
 			no := false
 			ans.StillTrying, ans.WayOut = &no, &no
-		} else if _, _, err := r.Receive(relay, msg); err != nil {
+		} else if _, why, err := r.Receive(relay, msg); err != nil {
 			t.Fatal(err)
+		} else if why != "" {
+			yes := true
+			ans.StillTrying = &yes
 		}
 		if who.answer != nil {
 			who.answer(i, &ans)
@@ -815,6 +818,58 @@ func TestRefusedMessageDoesNotEndTheExchange(t *testing.T) {
 	}
 }
 
+// A refused message is no response: Q-2 is due, early answers are not final and the exchange can be abandoned.
+func TestAnswersAfterARefusedMessage(t *testing.T) {
+	yes, no := true, false
+	pw := []suite.Factor{suite.Password}
+	refused := func(scenario string) (r *Run, idp *fakeidp.IdP, id, redirect string) {
+		r, idp = setup(t, all)
+		id, _, redirect = begin(t, r, scenario)
+		if _, why, err := r.Receive(id, "bm8="); err != nil || why == "" {
+			t.Fatalf("%q %v", why, err)
+		}
+		return r, idp, id, redirect
+	}
+
+	r, idp, id, redirect := refused("S-03")
+	if err := r.Answer(id, suite.Answers{Asked: pw, Completed: pw}); !errors.Is(err, ErrInput) {
+		t.Errorf("Q-2 not answered: %v", err)
+	}
+	if err := r.Answer(id, suite.Answers{Asked: pw, Completed: pw, StillTrying: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	_, msg, _ := idp.SignIn(redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	if _, why, err := r.Receive(id, msg); err != nil || why != "" {
+		t.Fatalf("%q %v", why, err)
+	}
+	if s := scenario(r.Report(), "S-03"); len(s.Verdicts) > 0 || !strings.Contains(strings.Join(s.NotJudged, " "), "confirm or correct") {
+		t.Errorf("early answers: %+v", s)
+	}
+
+	// An earlier version of the suite saved them without Q-2.
+	r, idp, id, redirect = refused("S-03")
+	r.attempts[0].Exchanges[0].Answers = &suite.Answers{Asked: pw, Completed: pw}
+	_, msg, _ = idp.SignIn(redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	if _, why, err := r.Receive(id, msg); err != nil || why != "" {
+		t.Fatalf("%q %v", why, err)
+	}
+	if s := scenario(r.Report(), "S-03"); len(s.Verdicts) > 0 {
+		t.Errorf("early answers in an old file: %+v", s)
+	}
+
+	r, _, id, _ = refused("S-04")
+	if err := r.Answer(id, suite.Answers{Asked: pw, Completed: pw, StillTrying: &no, WayOut: &no}); err != nil {
+		t.Fatal(err)
+	}
+	s := scenario(r.Report(), "S-04")
+	if x, _, _ := r.Exchange(id); !x.Finished() || outcomes(s)["R-4.2.2.1-d"] != suite.NotMet || len(s.NotJudged) > 0 {
+		t.Errorf("stranded: %+v", s)
+	}
+	if x := s.Exchanges[0]; x.Response == nil || x.Response.Refusal == "" || !strings.Contains(strings.Join(s.Notes, " "), "refused") {
+		t.Errorf("the refused message is evidence too: %+v %q", x, s.Notes)
+	}
+}
+
 // The answer to a request that was restarted is refused, and the new one still works.
 func TestLateAnswerAfterRestart(t *testing.T) {
 	r, idp := setup(t, all)
@@ -886,7 +941,8 @@ func TestAnonymousMessageDecidesNothing(t *testing.T) {
 		if _, _, err := r.Receive(id, base64.StdEncoding.EncodeToString([]byte(msg))); err != nil {
 			t.Fatal(err)
 		}
-		if err := r.Answer(id, suite.Answers{Asked: []suite.Factor{suite.Password}, Completed: []suite.Factor{suite.Password}}); err != nil {
+		yes := true
+		if err := r.Answer(id, suite.Answers{Asked: []suite.Factor{suite.Password}, Completed: []suite.Factor{suite.Password}, StillTrying: &yes}); err != nil {
 			t.Fatal(err)
 		}
 		if s := scenario(r.Report(), "S-04"); len(s.Verdicts) > 0 || len(s.NotJudged) == 0 {

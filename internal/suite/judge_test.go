@@ -250,6 +250,8 @@ func TestAnswersFromBeforeTheResponse(t *testing.T) {
 		{"refused response", "S-03", []*Exchange{x(0, &Observation{Refusal: "wrong audience"}, trying)}, false, []string{"exchange 1: response refused: wrong audience"}},
 		{"no response", "S-03", []*Exchange{x(0, nil, trying)}, false, []string{"exchange 1: no response yet"}},
 		{"abandoned", "S-04", []*Exchange{x(0, nil, Answers{Asked: pw, Completed: pw, StillTrying: &no, WayOut: &no})}, true, nil},
+		{"abandoned after a refused message", "S-04", []*Exchange{x(0, &Observation{Refusal: "wrong audience"}, Answers{Asked: pw, Completed: pw, StillTrying: &no, WayOut: &no})}, true, nil},
+		{"way out not taken after a refused message", "S-04", []*Exchange{x(0, &Observation{Refusal: "wrong audience"}, Answers{Asked: pw, Completed: pw, StillTrying: &no, WayOut: &yes})}, false, []string{"exchange 1: the tester stopped although the IdP offered a way forward or back"}},
 		{"later exchange", "S-14", []*Exchange{x(0, g, trying), x(1, g, Answers{Asked: nothing})}, false, []string{early}},
 		{"later exchange that fails by itself", "S-14", []*Exchange{x(0, g, trying), x(1, assertion(at(0, 0), GeneralID+"/"), Answers{Asked: nothing})}, true, []string{early}},
 		{"earlier exchange", "S-14", []*Exchange{x(0, g, Answers{Asked: gen, Completed: gen}), x(1, g, trying)}, false, []string{strings.Replace(early, "1", "2", 1)}},

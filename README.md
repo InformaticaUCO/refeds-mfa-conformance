@@ -199,7 +199,7 @@ starts clean unless it continues a saved report.
 | `GET /api/scenarios` | List the scenarios, with the declarations each one lacks |
 | `GET /api/scenarios/{id}` | One scenario and its result so far |
 | `POST /api/scenarios/{id}/attempts` | Start a scenario. Returns its exchanges |
-| `GET /api/exchanges/{id}` | State: `not started`, `waiting`, `received`, `refused` (still waiting for a valid response) or `abandoned` |
+| `GET /api/exchanges/{id}` | State: `not started`, `waiting`, `received`, `refused` (still waiting for a valid response) or `abandoned`, also after a refused one |
 | `POST /api/exchanges/{id}/answers` | Answer the questions |
 | `POST /api/exchanges/{id}/restart` | Forget the request of an exchange that is still waiting, and mark it as `restarted`. If the user had completed something, start the scenario again with a new profile instead: unless the IdP asks for everything again, a restarted exchange is not judged |
 | `GET /api/report` | The report so far, with `has_not_met` and `summary` |
@@ -246,7 +246,7 @@ For each exchange, in order:
    - If the IdP let the user choose, put all it offered in `asked` and the one used in `completed`,
      and add `"choice": true`. It is recorded and changes no result.
 
-   If no response arrived, add `"still_trying": false` and `"way_out"`, which says if the page of the
+   If no valid response arrived, a refused one included, add `"still_trying": false` and `"way_out"`, which says if the page of the
    IdP offered any way forward or back. An exception or a dead-end page without a link back to the
    service is `"way_out": false`.
 

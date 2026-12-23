@@ -68,7 +68,7 @@ G and P may be the same user. After each exchange, the tester or the script answ
 | ID | Question |
 |---|---|
 | Q-1 | What did the IdP ask for, and which of it was completed? Nothing, password, second factor, phishing-resistant authenticator |
-| Q-2 | Only if no response arrived: is the user still trying? If not, was there any way forward or back? |
+| Q-2 | Only if no valid response arrived: is the user still trying? If not, was there any way forward or back? |
 
 Q-1 is about what the user did, whatever the IdP asserts:
 
@@ -190,7 +190,8 @@ request it answers. The report marks the verdicts that rest on it, because nothi
 
 If the user is still trying, there is nothing to judge yet. Answers given while the user was still trying do not count once
 a valid response arrives, nor do answers to Q-2 sent after it, by someone who did not know of it: the exchange is not judged
-until they are confirmed or corrected. If the performed strength is
+until they are confirmed or corrected. A refused message is no response: Q-2 is still due after it, and if the user then gives
+up, the exchange is judged as one without a response. If the performed strength is
 not the one the scenario needs, the rule for the strength performed applies and the rest of the scenario is not judged.
 
 ## Scenarios

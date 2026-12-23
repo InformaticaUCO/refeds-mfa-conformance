@@ -262,6 +262,11 @@ func (r *Run) Receive(relayState, samlResponse string) (scenario, refusal string
 		return "", "", fmt.Errorf("the exchange was restarted: %w", ErrState)
 	}
 	x.Received, x.Response = received, o
+	if x.Answered() && x.Answers != nil { // whatever they say, they are from before it
+		early, yes := *x.Answers, true
+		early.StillTrying, early.WayOut = &yes, nil
+		x.Answers = &early
+	}
 	if err := r.replace(a, i, x); err != nil {
 		return "", "", err
 	}
@@ -296,7 +301,7 @@ func (r *Run) Answer(id string, in suite.Answers) error {
 	if x.Sent.IsZero() {
 		return fmt.Errorf("the exchange has not started: %w", ErrState)
 	}
-	if x.Response != nil {
+	if x.Answered() {
 		if in.StillTrying != nil || in.WayOut != nil { // written without knowing of the response
 			yes := true
 			in.StillTrying, in.WayOut = &yes, nil

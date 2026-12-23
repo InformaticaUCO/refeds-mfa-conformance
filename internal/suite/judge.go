@@ -39,7 +39,8 @@ func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 			j.pend("not run")
 			break
 		}
-		x := &exchange{Exchange: exchanges[i], step: s.Steps[i]}
+		x := newExchange(exchanges[i])
+		x.step = s.Steps[i]
 		earlier := done
 		if x.Answers != nil {
 			done = slices.Concat(done, x.Answers.Completed)
@@ -148,6 +149,18 @@ type exchange struct {
 	step      Step
 	performed strength // by this exchange and the earlier ones of the session
 	known     bool     // performed is certain
+	refused   string   // why the message before giving up was refused
+}
+
+// newExchange leaves out a refused message if the tester gave up after it: it is no response.
+func newExchange(x *Exchange) *exchange {
+	e := &exchange{Exchange: x}
+	if x.Response != nil && x.Response.Refusal != "" && x.Answers.Abandoned() {
+		c := *x
+		c.Response = nil
+		e.Exchange, e.refused = &c, x.Response.Refusal
+	}
+	return e
 }
 
 func (x *exchange) unready() string {
@@ -285,6 +298,9 @@ func (j *judge) notes(x *exchange, n int) {
 	}
 	if x.Response == nil {
 		j.note("Exchange %d: no response; the user had no way forward or back.", n)
+		if x.refused != "" {
+			j.note("Exchange %d: a message was refused before that: %s.", n, x.refused)
+		}
 		return
 	}
 	for _, s := range x.Response.Notes {
