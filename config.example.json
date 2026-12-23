@@ -1,0 +1,14 @@
+{
+  "listen": "127.0.0.1:8080",
+  "base_url": "http://localhost:8080",
+  "idp_metadata": "https://idp.example.org/metadata",
+  "declarations": {
+    "D-1": true,
+    "D-2": false,
+    "D-3": false,
+    "D-4": true,
+    "D-5": false,
+    "D-6": false
+  },
+  "clock_tolerance": "60s"
+}
