@@ -1,49 +1,98 @@
-{{template "head" .S.ID}}
-<p><a href="/">All the scenarios</a></p>
-<h1>{{.S.ID}} {{.S.Title}}</h1>
-<dl>
-<dt><strong>Before</strong></dt><dd>{{.S.Preconditions}}</dd>
-<dd><small>Fresh: a browser without cookies of the IdP. D-n: the declarations in the configuration.</small></dd>
-<dt><strong>In the browser of the user</strong></dt><dd>{{.S.Browser}}</dd>
-<dt><strong>Covers</strong></dt><dd>{{join .S.Covers}}</dd>
+{{template "live-head" .S.ID}}
+<main data-version="{{.Version}}">
+<ul class="links">
+<li><a href="/">All the scenarios</a></li>
+{{if .Open}}<li><a href="/report#{{.S.ID}}">Report</a></li>
+{{end}}</ul>
+<h1 tabindex="-1">{{.S.ID}} {{.S.Title}}</h1>
+{{if .State.Stale}}<p class="box warn"><b>The last attempt does not count</b>: it does not fit the current declarations or clock tolerance.{{if not .S.Missing}} Repeat the scenario.{{end}}</p>
+{{end}}
+<dl class="task">
+<dt>In the browser of the user</dt><dd>{{.S.Browser}}</dd>
+<dt>Before</dt><dd>{{.S.Preconditions}}
+{{if .Fresh}}<br><small>Fresh: a browser without cookies of the IdP.</small>{{end}}
+{{if eq .S.User "G"}}<br><small>G: the test user who can complete General MFA.</small>{{else if eq .S.User "P"}}<br><small>P: the test user with a phishing-resistant authenticator.</small>{{end}}</dd>
 </dl>
-{{if .S.Missing}}<p class="bad">Not available: it needs the declarations {{join .S.Missing}}.</p>
-{{else if .S.Exchanges}}<form method="post" action="/scenarios/{{.S.ID}}/attempts"><button>{{if .Exchanges}}Start again{{else}}Start{{end}}</button></form>{{end}}
 
-{{range $i, $x := .Exchanges}}
-<h2>Exchange {{inc $i}}: {{.State}}</h2>
-<p>Request <code>{{.Request}}</code>{{if .ForceAuthn}} with <code>ForceAuthn</code>{{end}}.{{if .NotBefore}} Not before {{time .NotBefore}}.{{end}}</p>
-{{if eq .State "not started"}}<p>Open in the browser of the user: <code>{{.StartURL}}</code></p>{{end}}
-{{if eq .State "refused"}}<p class="bad">{{.X.Response.Refusal}}. The exchange still waits for a valid response.</p>{{end}}
-{{if or (eq .State "waiting") (eq .State "refused")}}<form method="post" action="/exchanges/{{.ID}}/restart">
-<input type="hidden" name="scenario" value="{{$.S.ID}}">
-<button>Restart this exchange</button> Only if the login was lost: it makes the request under way useless.
-</form>{{end}}
-{{if ne .State "not started"}}
-<form method="post" action="/exchanges/{{.ID}}/answers">
-<input type="hidden" name="scenario" value="{{$.S.ID}}">
-<fieldset><legend>Q-1. What did the IdP ask for, and which of it was completed? Leave all empty if it asked for nothing.</legend>
-<table>
-<tr><th></th><th>Asked for</th><th>Completed</th></tr>
-{{range factors}}<tr><td>{{.}}</td>
-<td><input type="checkbox" name="asked" value="{{.}}" aria-label="{{.}} asked for"{{if $x.X.Answers}}{{if has $x.X.Answers.Asked .}} checked{{end}}{{end}}></td>
-<td><input type="checkbox" name="completed" value="{{.}}" aria-label="{{.}} completed"{{if $x.X.Answers}}{{if has $x.X.Answers.Completed .}} checked{{end}}{{end}}></td></tr>
-{{end}}</table>
-<label><input type="checkbox" name="choice"{{if .X.Answers}}{{if .X.Answers.Choice}} checked{{end}}{{end}}> It offered these as alternatives: “asked for” is all it offered, and “completed” the one used</label>
-<p><small>A factor enrolled and used here counts. A passkey is phishing-resistant, also after a password.</small></p></fieldset>
-{{if not .X.Response}}<fieldset><legend>Q-2. No response has arrived. Is the user still trying?</legend>
-<label><input type="radio" name="q2" value="trying" required> Yes</label><br>
-<label><input type="radio" name="q2" value="way"> No, but there was a way forward or back</label><br>
-<label><input type="radio" name="q2" value="stranded"> No, and there was no way forward or back, for example an error page without a link back to the service</label>
-</fieldset>{{end}}
-<button>{{if .X.Answers}}Change the answers{{else}}Save the answers{{end}}</button>
-</form>{{end}}
+{{if .S.Missing}}<p class="box">Not available: it needs the declarations {{join .S.Missing}}.</p>
+{{else if not .Steps}}<p class="box">Nothing to do here: the suite judges it from the metadata of the IdP.</p>
+{{else if not .Open}}<p class="box"><b>No report is open.</b> <a href="/">Make a new one or continue a saved one</a> to run the scenario.</p>
+{{else}}<ol class="steps">
+<li class="{{if .Started}}settled{{else}}current{{end}}" id="prepare"><h2>Prepare the browser of the user</h2>
+{{if not .Started}}<p>{{if .Fresh}}Close all the private windows, or use another browser with no cookies of the IdP, so that the user starts with no session.{{else}}Do what is under “Before”.{{end}} This page stays in this browser.</p>
+{{template "start" .}}{{end}}</li>
+{{range .Steps}}<li class="{{if .Current}}current{{else}}{{.Phase}}{{end}}" id="exchange-{{.N}}">
+<h2>Exchange {{.N}} <small>request <code>{{.Request}}</code>{{if .ForceAuthn}} with <code>ForceAuthn</code>{{end}}</small></h2>
+{{if eq .Phase "later"}}{{if .Wait}}<p class="hint">After a wait of {{.Wait}}.</p>{{end}}
+{{else if eq .Phase "pause"}}<p>Leave the browser of the user as it is. The next login can start in</p>
+<p class="countdown"><span role="timer" data-left="{{.Left.Seconds}}">{{.Left}}</span></p>
+<noscript><p>Reload this page after {{template "time" .NotBefore}}.</p></noscript>
+{{else if eq .Phase "open"}}<p>Open this address in the browser of the user{{if gt .N 1}}, the same one as before{{end}}:</p>
+<p class="address"><code id="address">{{.StartURL}}</code> <button type="button" class="primary" data-copy-address hidden>Copy the address</button></p>
+{{template "complete" .}}
+<p class="hint">Not in this browser, unless the user signs in here. It works only once.</p>
+{{template "reload"}}
+{{else if eq .Phase "waiting"}}{{if .X.Response}}<p class="bad">Response refused: {{.X.Response.Refusal}}. The exchange still waits for a valid one.</p>
+{{end}}<p class="waiting"><b>Waiting for the response of the IdP.</b></p>
+{{template "complete" .}}
+{{template "reload"}}
+<details data-key="stuck-{{.X.ID}}"{{if .X.Answers}} open{{end}}><summary>No response arrives</summary>
+<h3>The login was lost</h3>
+<form method="post" action="/exchanges/{{.X.ID}}/restart"><input type="hidden" name="scenario" value="{{.Scenario}}">
+<p>For example, the window was closed. The request under way stops being valid.</p>
+<button>Restart this exchange</button></form>
+<h3>The user cannot go on</h3>
+{{template "questions" .}}</details>
+{{else if eq .Phase "questions"}}<p>The response arrived at {{template "time" .X.Received}}.</p>
+{{template "questions" .}}
+{{else}}<p>{{if .X.Answered}}The response arrived at {{template "time" .X.Received}}.{{else}}No response arrived: {{if eq .Q2 "way"}}the user stopped, but there was a way forward or back{{else}}the user had no way forward or back{{end}}.{{end}}
+Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed: {{with .X.Answers.Completed}}{{list .}}{{else}}nothing{{end}}.{{if .X.Answers.Choice}} The user could choose.{{end}}</p>
+<details data-key="answers-{{.X.ID}}"><summary>Correct the answers</summary>
+{{template "questions" .}}</details>
+{{end}}</li>
+{{end}}<li class="{{if .Done}}current{{else}}later{{end}}" id="result"><h2>Result</h2>
+{{if .Done}}{{template "result" .}}{{end}}</li>
+</ol>
 {{end}}
-
-<h2>Result</h2>
-{{template "verdicts" .Result.Verdicts}}
-{{range .Result.NotJudged}}<p>Not judged: {{.}}</p>
-{{end}}{{range .Result.Notes}}<p>{{.}}</p>
-{{end}}
+{{if and (not .Steps) (not .S.Missing)}}<h2>Result</h2>
+{{template "result" .}}{{end}}
+{{with .Next}}<p class="onward">{{if or $.Done (not $.Steps) $.S.Missing}}<a class="button primary" href="/scenarios/{{.ID}}">{{if .Due}}Go on with{{else}}Next:{{end}} {{.ID}} {{.Title}}</a>
+{{- else}}<a href="/scenarios/{{.ID}}">Leave this one for later and go to {{.ID}} {{.Title}}</a>{{end}}</p>
+{{else}}{{if .Done}}<p class="onward">That was the last one. <a class="button primary" href="/report">See the report</a></p>{{end}}{{end}}
+{{if .Started}}<div class="again">{{template "start" .}} <span class="hint">This attempt then stops counting.</span></div>{{end}}
+<p class="hint">Covers {{join .S.Covers}}.</p>
+</main>
+{{template "live"}}
 </body>
 </html>
+
+{{define "start"}}<form method="post" action="/scenarios/{{.S.ID}}/attempts"><button{{if not .Started}} class="primary"{{end}}>{{if or .Started .State.Stale}}Start again{{else}}Start{{end}}</button></form>{{end}}
+
+{{define "reload"}}<noscript><p>Reload this page to see what changes.</p></noscript>{{end}}
+
+{{define "complete"}}<p>There, complete <b>{{list .Do}}</b> if the IdP asks for {{if gt (len .Do) 1}}them{{else}}it{{end}}, and decline anything else.{{if .Pause}} Wait {{.Pause}} between the two factors.{{end}}</p>{{end}}
+
+{{define "questions"}}<form method="post" action="/exchanges/{{.X.ID}}/answers" autocomplete="off">
+<input type="hidden" name="scenario" value="{{.Scenario}}">
+<fieldset><legend>Q-1. What did the IdP ask for, and which of it was completed?</legend>
+<table>
+<tr><th scope="col">Factor</th><th scope="col">Asked for</th><th scope="col">Completed</th></tr>
+{{$s := .}}{{range factors}}<tr><th scope="row">{{.}}</th>
+<td><label><input type="checkbox" name="asked" value="{{.}}" aria-label="{{.}} asked for"{{if $s.Asked .}} checked{{end}}></label></td>
+<td><label><input type="checkbox" name="completed" value="{{.}}" aria-label="{{.}} completed"{{if $s.Completed .}} checked{{end}}></label></td></tr>
+{{end}}</table>
+<p class="hint">Leave all empty if it asked for nothing. A factor enrolled and used here counts. A passkey is phishing-resistant, also after a password.</p>
+<label><input type="checkbox" name="choice"{{if .Choice}} checked{{end}}> It offered these as alternatives: “asked for” is all it offered, and “completed” the one used</label></fieldset>
+{{if not .X.Answered}}<fieldset><legend>Q-2. No response has arrived. Is the user still trying?</legend>
+<label><input type="radio" name="q2" value="trying" required{{if eq .Q2 "trying"}} checked{{end}}> Yes</label>
+<label><input type="radio" name="q2" value="way"{{if eq .Q2 "way"}} checked{{end}}> No, but there was a way forward or back</label>
+<label><input type="radio" name="q2" value="stranded"{{if eq .Q2 "stranded"}} checked{{end}}> No, and there was no way forward or back, for example an error page without a link back to the service</label>
+</fieldset>{{end}}
+<button{{if .Current}} class="primary"{{end}}>{{if .X.Answers}}Change the answers{{else}}Save the answers{{end}}</button>
+</form>{{end}}
+
+{{define "result"}}{{if .State.Verdicts}}<ul class="verdicts by-entry">{{range .State.Verdicts}}<li>{{if $.Open}}<a href="/report#{{.Entry}}">{{.Entry}}</a>{{else}}<span>{{.Entry}}</span>{{end}} {{template "why" .}}</li>
+{{end}}</ul>
+{{end}}{{range .State.NotJudged}}<p>Not judged: {{.}}.</p>
+{{end}}{{range .State.Notes}}<p>{{.}}</p>
+{{end}}{{end}}

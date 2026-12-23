@@ -169,3 +169,32 @@ func (b *board) NextAfter(id string) *scenarioState {
 	}
 	return next
 }
+
+func (s step) answers() suite.Answers {
+	if s.X == nil || s.X.Answers == nil {
+		return suite.Answers{}
+	}
+	return *s.X.Answers
+}
+
+// Asked, Completed, Choice and Q2 fill the form with the answers so far.
+func (s step) Asked(f suite.Factor) bool { return slices.Contains(s.answers().Asked, f) }
+
+// Completed is the other half of Q-1.
+func (s step) Completed(f suite.Factor) bool { return slices.Contains(s.answers().Completed, f) }
+
+// Choice says that the factors asked for were alternatives.
+func (s step) Choice() bool { return s.answers().Choice }
+
+// Q2 is the value of the field with that name.
+func (s step) Q2() string {
+	switch a := s.answers(); {
+	case a.StillTrying == nil:
+		return ""
+	case *a.StillTrying:
+		return "trying"
+	case a.WayOut != nil && *a.WayOut:
+		return "way"
+	}
+	return "stranded"
+}

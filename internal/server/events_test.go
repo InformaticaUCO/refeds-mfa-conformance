@@ -22,7 +22,7 @@ func listen(ctx context.Context, t *testing.T, base string) <-chan string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req) //nolint:bodyclose // closed when the stream ends
 	if err != nil {
 		t.Fatal(err)
 	}

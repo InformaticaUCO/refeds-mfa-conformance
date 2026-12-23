@@ -12,6 +12,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,6 +40,8 @@ type client struct {
 	dir     string
 	reboot  func() // starts the suite again, with the same files
 	handler func() http.Handler
+
+	settings *suite.Settings // for the next reboot
 }
 
 func setup(t *testing.T) *client { return setupWith(t, false) }
@@ -60,18 +64,18 @@ func setupWith(t *testing.T, sign bool) *client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := suite.Declarations{General: true, PHR: true, RememberDevice: true, UserG: true, UserP: true, UserPGeneral: true}
+	settings := &suite.Settings{Declarations: suite.Declarations{General: true, PHR: true, RememberDevice: true, UserG: true, UserP: true, UserPGeneral: true}, Tolerance: time.Minute}
 	c := &client{t: t}
 	dir := filepath.Join(t.TempDir(), "runs")
 	reboot := func() {
-		rs := run.NewReports(dir, suite.Settings{Declarations: d, Tolerance: time.Minute}, s, fakeidp.EntityID, clock.Now)
+		rs := run.NewReports(dir, *settings, s, fakeidp.EntityID, clock.Now)
 		h = New(rs, s, base, base.Host, func(rep *suite.Report) ([]string, error) {
 			c.saved = append(c.saved, rep)
 			return []string{"/dir/report.html", "/dir/report.json"}, c.saveErr
 		})
 	}
 	reboot()
-	*c = client{t: t, base: srv.URL, idp: idp, dir: dir, reboot: reboot, handler: func() http.Handler { return h }, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	*c = client{t: t, base: srv.URL, idp: idp, settings: settings, dir: dir, reboot: reboot, handler: func() http.Handler { return h }, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	return c
 }
 
@@ -224,7 +228,7 @@ func TestPages(t *testing.T) {
 	if !strings.Contains(body, `name="choice" checked`) || !strings.Contains(body, "choose among") {
 		t.Error("the choice is not recorded")
 	}
-	if !strings.Contains(body, "R-4.2.2.1-a</td><td><span class=\"o met\">") {
+	if !regexp.MustCompile(`R-4\.2\.2\.1-a</a> .*<span class="o met">`).MatchString(body) {
 		t.Error(body)
 	}
 	_, body, _ = c.do(http.MethodGet, "/scenarios/S-09", "", "")
@@ -261,11 +265,11 @@ func TestUntrustedContentIsEscaped(t *testing.T) {
 	c.json(http.MethodPost, "/api/exchanges/"+a.Exchanges[0].ID+"/answers", suite.Answers{Asked: []suite.Factor{suite.Password, suite.SecondFactor}, Completed: []suite.Factor{suite.Password, suite.SecondFactor}}, nil)
 	for _, p := range []string{"/report", "/scenarios/S-03", "/"} {
 		_, body, _ := c.do(http.MethodGet, p, "", "")
-		ours := 0
+		ours := []string{liveJS}
 		if p == "/report" {
-			ours = 1
+			ours = []string{reportJS, liveJS}
 		}
-		if strings.Count(body, "<script") != ours || ours == 1 && !strings.Contains(body, "<script>"+reportJS+"</script>") {
+		if got := scriptsOf(t, body); !slices.Equal(got, ours) {
 			t.Errorf("%s runs what the IdP sent", p)
 		}
 		if p == "/report" && !strings.Contains(body, "alert(1)") {

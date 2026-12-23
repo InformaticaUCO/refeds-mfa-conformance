@@ -32,6 +32,9 @@ type reportView struct {
 	Groups    []group // without the manual entries, first what needs attention
 	Manual    group
 	Scenarios []scenarioResult
+	Stale     []string // scenarios whose attempt no longer counts
+	Version   string   // empty in a file, which follows no run
+	Policy    string
 }
 
 // headline sums up the run. Tone is the outcome that gives it colour and icon.
@@ -64,7 +67,7 @@ type scenarioResult struct {
 }
 
 func newReportView(r *suite.Report) *reportView {
-	v := &reportView{Report: r, Headline: newHeadline(r)}
+	v := &reportView{Report: r, Headline: newHeadline(r), Policy: inMeta(savedCSP)}
 	for _, o := range severity {
 		g := group{Outcome: o, Meaning: meanings[o]}
 		for i, e := range r.Entries {
@@ -83,6 +86,9 @@ func newReportView(r *suite.Report) *reportView {
 	}
 	for _, s := range r.Scenarios {
 		v.Scenarios = append(v.Scenarios, newScenarioResult(s))
+		if s.Stale {
+			v.Stale = append(v.Stale, s.ID)
+		}
 	}
 	return v
 }

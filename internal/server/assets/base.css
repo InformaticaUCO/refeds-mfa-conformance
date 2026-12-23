@@ -97,3 +97,22 @@ button:disabled { color: var(--muted); border-color: var(--line); cursor: defaul
 
 .box, .bad { padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .bad { color: var(--not-met); border-color: currentColor; background: var(--not-met-bg); }
+
+.verdicts { margin: 0; padding: 0; list-style: none; }
+.verdicts li { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 16rem; align-items: baseline; gap: 0 var(--s3); padding: .2rem 0; }
+.by-entry li { grid-template-columns: 6.5rem minmax(0, 1fr) 16rem; }
+.verdicts a { white-space: nowrap; }
+.reason { overflow-wrap: anywhere; }
+.rule { color: var(--muted); white-space: nowrap; }
+.flag { color: var(--departs); white-space: nowrap; }
+@media screen and (max-width: 48rem) {
+  .verdicts li, .by-entry li { grid-template-columns: auto minmax(0, 1fr); padding: var(--s2) 0; }
+  .verdicts .reason { grid-column: 1 / -1; grid-row: 2; }
+}
+
+button.primary, .button.primary { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+button.primary:hover:enabled, .button.primary:hover { background: color-mix(in srgb, var(--accent) 85%, var(--ink)); }
+.button { display: inline-block; padding: .3rem .6rem; border: 1px solid var(--muted); border-radius: var(--radius); font-size: .9375rem; text-decoration: none; }
+.hint { color: var(--muted); font-size: .9375rem; }
+.warn { border-color: var(--departs); background: var(--departs-bg); }
+.links { display: flex; flex-wrap: wrap; gap: 0 var(--s4); margin: 0 0 var(--s4); padding: 0; list-style: none; font-size: .9375rem; }

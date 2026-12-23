@@ -42,9 +42,8 @@ var pages = template.Must(template.New("").Funcs(template.FuncMap{
 		return t.UTC().Format("2006-01-02 15:04:05 UTC")
 	},
 	"inc":     func(i int) int { return i + 1 },
-	"join":    func(s any) string { return strings.Trim(fmt.Sprint(s), "[]") },
+	"join":    func(s []string) string { return strings.Join(s, ", ") },
 	"factors": func() []suite.Factor { return suite.Factors },
-	"has":     func(fs []suite.Factor, f suite.Factor) bool { return slices.Contains(fs, f) },
 }).Funcs(viewFuncs).ParseFS(files, "templates/*.html"))
 
 // Save writes the report files and returns their paths.
@@ -75,6 +74,8 @@ func New(rs *run.Reports, s *sp.SP, base *url.URL, listen string, save Save) htt
 	mux.HandleFunc("POST /exchanges/{id}/answers", h.answerForm)
 	mux.HandleFunc("POST /exchanges/{id}/restart", h.restartForm)
 	mux.HandleFunc("GET /report", h.report)
+	mux.HandleFunc("GET /report.html", h.downloadHTML)
+	mux.HandleFunc("GET /report.json", h.downloadJSON)
 	mux.HandleFunc("GET /events", h.events)
 
 	mux.HandleFunc("GET /api/reports", h.apiReports)
@@ -225,16 +226,6 @@ func (h *server) message(w http.ResponseWriter, code int, title, text, scenario 
 	render(w, code, "message.html", map[string]string{"Title": title, "Text": text, "Scenario": scenario})
 }
 
-func (h *server) index(w http.ResponseWriter, _ *http.Request) {
-	saved, err := h.reports.List()
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
-	current, open := h.reports.Current()
-	render(w, http.StatusOK, "index.html", map[string]any{"Saved": saved, "Open": open, "ID": current.ID(), "Report": current.Report()})
-}
-
 func (h *server) newReport(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.reports.New(); err != nil {
 		h.fail(w, err)
@@ -251,12 +242,6 @@ func (h *server) continueReport(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (h *server) report(w http.ResponseWriter, _ *http.Request) {
-	current, _ := h.reports.Current()
-	w.Header().Set("Content-Security-Policy", reportCSP)
-	render(w, http.StatusOK, "report.html", newReportView(current.Report()))
-}
-
 func (h *server) startURL(id string) string { return h.base.JoinPath("start", id).String() }
 
 type exchangeView struct {
@@ -269,8 +254,6 @@ type exchangeView struct {
 	Pause      float64        `json:"pause_seconds,omitempty"` // between the two factors
 	Wait       float64        `json:"wait_seconds,omitempty"`  // since the previous response
 	NotBefore  *time.Time     `json:"not_before,omitempty"`    // known once there is a previous response
-
-	X *suite.Exchange `json:"-"`
 }
 
 func (h *server) view(r *run.Run, sc *suite.Scenario, i int, id string) (exchangeView, error) {
@@ -279,7 +262,7 @@ func (h *server) view(r *run.Run, sc *suite.Scenario, i int, id string) (exchang
 		return exchangeView{}, err
 	}
 	step := sc.Steps[i]
-	v := exchangeView{ID: id, StartURL: h.startURL(id), State: state(x), Request: x.Request, ForceAuthn: x.ForceAuthn, Complete: step.Do, X: x,
+	v := exchangeView{ID: id, StartURL: h.startURL(id), State: state(x), Request: x.Request, ForceAuthn: x.ForceAuthn, Complete: step.Do,
 		Wait: step.MinWait(r.Settings()).Seconds()}
 	if step.Pause {
 		v.Pause = r.Settings().Wait().Seconds()
@@ -322,28 +305,6 @@ func describe(settings suite.Settings, s *suite.Scenario) (*suite.Scenario, scen
 		ID: sc.ID, Title: sc.Title, Covers: sc.Covers, Preconditions: plain(sc.Preconditions), Browser: plain(sc.Browser),
 		User: sc.User, Missing: append([]string{}, missing...), Exchanges: len(sc.Steps),
 	}
-}
-
-func (h *server) scenario(w http.ResponseWriter, r *http.Request) {
-	found := suite.Find(r.PathValue("id"))
-	if found == nil {
-		h.fail(w, run.ErrNotFound)
-		return
-	}
-	current, _ := h.reports.Current()
-	sc, v := describe(current.Settings(), found)
-	rep := current.Report()
-	i := slices.IndexFunc(rep.Scenarios, func(s suite.ScenarioReport) bool { return s.ID == sc.ID })
-	var xs []exchangeView
-	for n, x := range rep.Scenarios[i].Exchanges {
-		e, err := h.view(current, sc, n, x.ID)
-		if err != nil {
-			h.fail(w, err)
-			return
-		}
-		xs = append(xs, e)
-	}
-	render(w, http.StatusOK, "scenario.html", map[string]any{"S": v, "Exchanges": xs, "Result": rep.Scenarios[i]})
 }
 
 func (h *server) newAttempt(w http.ResponseWriter, r *http.Request) {

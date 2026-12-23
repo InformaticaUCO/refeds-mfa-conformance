@@ -39,9 +39,10 @@ func TestStopWithOpenPages(t *testing.T) {
 		_, err := serve(ctx, filepath.Join(dir, "config.json"), false)
 		done <- err
 	}()
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}} // an unused connection would delay Shutdown too
 	var resp *http.Response
 	for range 100 { // until it listens
-		if resp, err = http.Post(base+"/api/reports", "application/json", nil); err == nil {
+		if resp, err = client.Post(base+"/api/reports", "application/json", nil); err == nil {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -51,7 +52,7 @@ func TestStopWithOpenPages(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 	for range 3 {
-		resp, err := http.Get(base + "/events")
+		resp, err := client.Get(base + "/events")
 		if err != nil {
 			t.Fatal(err)
 		}
