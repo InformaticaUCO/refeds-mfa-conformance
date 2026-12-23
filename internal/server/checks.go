@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"regexp"
+	"slices"
 
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/run"
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
@@ -40,6 +41,12 @@ func (c checkView) ID() string { return c.EntryReport.ID }
 
 // Derived says that nobody is asked.
 func (c checkView) Derived() bool { return c.Question == "" }
+
+// Elsewhere says that the failure may be in a way in that this definition is not about.
+func (c checkView) Elsewhere() bool {
+	return c.ID() == "R-3.5-c" && c.Kind() == suite.Unanswered &&
+		slices.ContainsFunc(c.Inputs, func(in inputView) bool { return in.Entry == "R-3.4-a" && in.Reply == suite.ReplyNo })
+}
 
 type inputView struct {
 	suite.Input

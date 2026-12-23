@@ -117,7 +117,7 @@ func (e EntryReport) Kind() DeclaredKind {
 // Declare adds what the operator says about the manual entries that apply. It changes no outcome.
 func (r *Report) Declare(answers map[string]CheckAnswer) {
 	r.Declared = map[DeclaredKind]int{}
-	replies := map[string]Reply{}
+	replies, doubtful := map[string]Reply{}, map[string]bool{}
 	for i := range r.Entries {
 		e := &r.Entries[i]
 		if e.Question = ""; e.Outcome != Manual {
@@ -132,6 +132,7 @@ func (r *Report) Declare(answers map[string]CheckAnswer) {
 			e.Declared = &Declared{Reply: a.Reply, Note: a.Note, At: a.At}
 			if a.Reply == ReplyYes {
 				e.Declared.ContradictedBy = r.against(e.ID)
+				doubtful[e.ID] = len(e.Declared.ContradictedBy) > 0
 			}
 			replies[e.ID] = a.Reply
 		}
@@ -140,21 +141,22 @@ func (r *Report) Declare(answers map[string]CheckAnswer) {
 	for i := range r.Entries { // in the order of the catalogue, so R-3.5-c finds R-3.4-a
 		e := &r.Entries[i]
 		if from := derivedFrom[e.ID]; e.Outcome == Manual && from != nil {
-			e.Declared = derive(from, replies)
+			e.Declared = derive(e.ID, from, replies, doubtful)
 			replies[e.ID] = e.Declared.Reply
 		}
 	}
 }
 
-// derive says yes only if everything is, and no as soon as something is.
-func derive(from []string, replies map[string]Reply) *Declared {
+// derive says yes only if everything is, with no contradiction, and no if something that decides it is.
+func derive(of string, from []string, replies map[string]Reply, doubtful map[string]bool) *Declared {
 	d := &Declared{Reply: ReplyYes}
 	for _, id := range from {
 		in := Input{Entry: id, Reply: replies[id], Observed: !entry(id).Manual}
 		d.From = append(d.From, in)
-		if in.Reply == ReplyNo {
+		elsewhere := of == "R-3.5-c" && id == "R-3.4-a" // its no may come from a way in that is not phishing-resistant
+		if in.Reply == ReplyNo && !elsewhere {
 			d.Reply = ReplyNo
-		} else if in.Reply != ReplyYes && d.Reply != ReplyNo {
+		} else if (in.Reply != ReplyYes || doubtful[id]) && d.Reply != ReplyNo {
 			d.Reply = ""
 		}
 	}

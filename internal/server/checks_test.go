@@ -90,7 +90,7 @@ func TestChecksTab(t *testing.T) {
 	}
 	for id, want := range map[string]string{
 		"R-3.1-a": "declared yes", "R-3.2-a": "declared no, for information", "R-3.2-b": "declared no", "R-4.2.5-b": "declared no, a recommendation",
-		"R-3.2-d": "declared not known", "R-3.2-c": "not answered", "R-3.4-a": "follows: no", "R-3.5-c": "follows: no",
+		"R-3.2-d": "declared not known", "R-3.2-c": "not answered", "R-3.4-a": "follows: no", "R-3.5-c": "follows: open",
 	} {
 		row := checkRow(t, page, id)
 		summary, _, _ := strings.Cut(row, "</summary>")
@@ -154,6 +154,34 @@ func TestDeclaredNoNeedsAttention(t *testing.T) {
 	}
 	if strings.Contains(rendered(t, badReport()), `<section class="attention"`) {
 		t.Error("attention to nothing")
+	}
+}
+
+func TestWhatFollows(t *testing.T) {
+	const elsewhere = "a way in that is not taken for phishing-resistant"
+	for _, tt := range []struct {
+		no            string
+		general, phr  string
+		follows, note bool // R-3.5-c in the summary, and the sentence in its row
+	}{
+		{"R-3.2-b", "follows: no", "follows: open", false, true},
+		{"R-3.5-a", "follows: open", "follows: no", true, false},
+	} {
+		r := badReport()
+		r.Declare(map[string]suite.CheckAnswer{tt.no: said(suite.ReplyNo, "why")})
+		page := rendered(t, r)
+		general, phr := words("<li"+checkRow(t, page, "R-3.4-a")), words("<li"+checkRow(t, page, "R-3.5-c"))
+		if !strings.Contains(general, tt.general) || !strings.Contains(phr, tt.phr) {
+			t.Errorf("no to %s: %q, %q", tt.no, general, phr)
+		}
+		if strings.Contains(phr, elsewhere) != tt.note || strings.Contains(general, elsewhere) {
+			t.Errorf("no to %s: %q", tt.no, phr)
+		}
+		_, line, _ := strings.Cut(panel(t, page, "summary"), "It follows: ")
+		line, _, _ = strings.Cut(line, "</p>")
+		if strings.Contains(line, "R-3.5-c") != tt.follows || strings.Contains(line, "R-3.4-a") == tt.follows {
+			t.Errorf("no to %s: it follows %s", tt.no, line)
+		}
 	}
 }
 

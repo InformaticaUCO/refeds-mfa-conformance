@@ -75,11 +75,14 @@ func TestDerivedChecks(t *testing.T) {
 		{"general alone", full, good03(), ReplyYes, ""},
 		{"one missing", yesTo("R-3.1-a", "R-3.2-b", "R-3.2-c"), good03(), "", ""},
 		{"one not known", with(yesTo(phr...), "R-3.2-d", ReplyUnknown), good03(), "", ""},
-		{"one no, nothing else", with(nil, "R-3.2-c", ReplyNo), good03(), ReplyNo, ReplyNo},
-		{"no and not known", with(with(full, "R-3.2-c", ReplyNo), "R-3.1-a", ReplyUnknown), good03(), ReplyNo, ReplyNo},
+		{"one no, nothing else", with(nil, "R-3.2-c", ReplyNo), good03(), ReplyNo, ""},
+		{"no and not known", with(with(full, "R-3.2-c", ReplyNo), "R-3.1-a", ReplyUnknown), good03(), ReplyNo, ""},
 		{"only phr fails", with(yesTo(phr...), "R-3.5-b", ReplyNo), good03(), ReplyYes, ReplyNo},
 		{"time not judged", yesTo(phr...), &Attempt{Scenario: "S-04"}, "", ""},
-		{"time absent", yesTo(phr...), noTime, ReplyNo, ReplyNo},
+		{"time absent", yesTo(phr...), noTime, ReplyNo, ""},
+		{"only another way in fails", with(yesTo(phr...), "R-3.2-b", ReplyNo), good03(), ReplyNo, ""},
+		{"both fail", with(with(yesTo(phr...), "R-3.2-b", ReplyNo), "R-3.5-a", ReplyNo), good03(), ReplyNo, ReplyNo},
+		{"only phr fails, nothing else", with(nil, "R-3.5-a", ReplyNo), good03(), "", ReplyNo},
 		{"what does not count", with(yesTo(phr...), "R-3.2-a", ReplyNo), good03(), ReplyYes, ReplyYes},
 	} {
 		r := declared(minute.Declarations, tt.answers, tt.attempt)
@@ -93,6 +96,34 @@ func TestDerivedChecks(t *testing.T) {
 	from := entryIn(declared(minute.Declarations, full, good03()), "R-3.4-a").Declared.From
 	if last := from[len(from)-1]; last != (Input{Entry: "R-4.2.4.1-a", Reply: ReplyYes, Observed: true}) {
 		t.Errorf("%+v", last)
+	}
+}
+
+// A yes that the scenarios contradict supports nothing, and a no still counts.
+func TestDerivedFromAContradictedYes(t *testing.T) {
+	all := yesTo(append(slices.Clone(generalInputs), "R-3.5-a", "R-3.5-b")...)
+	lie := &Attempt{Scenario: "S-04", Exchanges: exchangesOf(Find("S-04"), turn{gen, pw, assertion(at(0, 0), GeneralID), 0, 0})}
+	for _, tt := range []struct {
+		name         string
+		answers      map[string]CheckAnswer
+		general, phr Reply
+	}{
+		{"all yes", all, "", ""},
+		{"another no", with(all, "R-3.2-b", ReplyNo), ReplyNo, ""},
+		{"no for phr", with(all, "R-3.5-b", ReplyNo), "", ReplyNo},
+	} {
+		r := declared(minute.Declarations, tt.answers, good03(), lie)
+		if e := entryIn(r, "R-3.1-a").Declared; len(e.ContradictedBy) == 0 || e.Reply != ReplyYes {
+			t.Fatalf("%s: %+v", tt.name, e)
+		}
+		if o := entryIn(r, "R-4.2.4.1-a").Outcome; o != Met {
+			t.Fatalf("%s: the time is %s", tt.name, o)
+		}
+		for id, want := range map[string]Reply{"R-3.4-a": tt.general, "R-3.5-c": tt.phr} {
+			if d := entryIn(r, id).Declared; d.Reply != want {
+				t.Errorf("%s: %s is %q, want %q", tt.name, id, d.Reply, want)
+			}
+		}
 	}
 }
 

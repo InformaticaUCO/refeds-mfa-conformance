@@ -213,8 +213,9 @@ that the suite writes show the answers, read-only.
 - The answers are what the operator declares. They have their own colours and count, and change no result, nor the exit code.
 - A “no” to an obligation is shown at the top of the summary. A “no” to a recommendation is only mentioned there.
 - If a scenario shows that a “yes” is wrong, the report says so next to it.
-- R-3.4-a and R-3.5-c are not asked: they follow from other answers and from R-4.2.4.1-a. They are “no” if any of those is, and stay open
-  while any is missing or not known.
+- R-3.4-a and R-3.5-c are not asked: they follow from other answers and from R-4.2.4.1-a. They are “yes” only if all of those are and
+  the scenarios contradict none. A “no” in any of those of R-3.4-a makes it “no”; R-3.5-c is “no” only if R-3.5-a or R-3.5-b is, because
+  the failure in R-3.4-a may be in a way in that is not taken for phishing-resistant. Otherwise they stay open.
 - An answer to something that no longer applies is kept in the saved report, but not shown.
 
 > Do not write names of people in the notes, or details that you would not share with the report.
@@ -304,7 +305,8 @@ For each exchange, in order:
    then gives the state `received`, and `exchange.answers.still_trying` is `true`.
 
 In the JSON report, a manual check that is asked has its `question` and, once answered, `declared_by_operator`, with `answer`, `note`,
-`at` and the scenarios in `contradicted_by`. In the two that are not asked, it has `derived_from`, and no `answer` while it is open. The
+`at` and the scenarios in `contradicted_by`. In the two that are not asked, it has `derived_from`, and no `answer` while it is open. It can
+be open with every `answer` in `derived_from` at `yes`, if one of those entries has `contradicted_by`. The
 `declared_by_operator` of the whole report counts the answers: `yes`, `no`, `no_to_recommendation`, `for_information`, `unknown` and
 `unanswered`. The `outcome` of all of them is still `manual`, and `answers` still has what the tester answered in the scenarios.
 

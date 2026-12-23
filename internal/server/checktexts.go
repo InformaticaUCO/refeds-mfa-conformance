@@ -4,6 +4,7 @@ package server
 type guidance struct {
 	ID      string
 	Says    string // instead of a question, in what is derived
+	NoIf    string // in what is derived
 	Profile string
 	Steps   []string
 	Yes, No string // examples
@@ -111,8 +112,8 @@ var checkGroups = []guidanceGroup{
 	{
 		Title: "The claim is true", Who: "IdP administrators",
 		Checks: []guidance{
-			{ID: "R-3.4-a", Says: "Every way in that the IdP takes for General MFA qualifies as such", Wrong: "Not every way in qualifies as General MFA"},
-			{ID: "R-3.5-c", Says: "Every way in that the IdP takes for Phishing-Resistant MFA qualifies as such", Wrong: "Not every way in qualifies as Phishing-Resistant MFA"},
+			{ID: "R-3.4-a", Says: "Every way in that the IdP takes for General MFA qualifies as such", NoIf: "any of them is", Wrong: "Not every way in qualifies as General MFA"},
+			{ID: "R-3.5-c", Says: "Every way in that the IdP takes for Phishing-Resistant MFA qualifies as such", NoIf: "R-3.5-a or R-3.5-b is", Wrong: "Not every way in qualifies as Phishing-Resistant MFA"},
 			{
 				ID: "R-4.1-b", Profile: "The identifier represents an authentication that meets the requirements of General MFA.",
 				Steps: []string{

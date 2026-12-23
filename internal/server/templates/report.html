@@ -174,10 +174,11 @@
 {{define "check"}}<li class="row check" id="{{.ID}}">
 <details data-key="{{.ID}}"><summary><span class="text">{{if .Derived}}{{.Says}}{{else}}{{.Question}}{{end}}{{if .Declared}}{{if .Declared.ContradictedBy}} <strong class="flag">the scenarios show otherwise</strong>{{end}}{{end}}</span> <span class="level">{{.Level}}</span> <code class="id">{{.ID}}</code> {{template "declared" .}}</summary>
 <div class="body">
-{{if .Derived}}<p>Not asked: it is “yes” if all of these are, and “no” as soon as one is.</p>
+{{if .Derived}}<p>Not asked: it is “yes” if all of these are and no scenario shows otherwise, and “no” if {{.NoIf}}.</p>
 <ul class="inputs">{{range .Inputs}}<li><a href="#{{.Entry}}">{{.Entry}}</a> {{.Label}}{{if .Doubt}} <strong class="flag">the scenarios show otherwise</strong>{{end}}</li>
 {{end}}</ul>
-{{else}}{{with .Declared}}{{if .ContradictedBy}}<p class="box warn">{{template "against" $}}</p>
+{{if .Elsewhere}}<p>The failure in R-3.4-a may be in a way in that is not taken for phishing-resistant, so check those that are.</p>
+{{end}}{{else}}{{with .Declared}}{{if .ContradictedBy}}<p class="box warn">{{template "against" $}}</p>
 {{end}}<div class="statement"><p><b>Declared by the operator: {{if eq .Reply "unknown"}}not known{{else}}{{.Reply}}{{end}}</b> <small>{{template "time" .At}}</small></p>
 {{with .Note}}<p class="note">{{.}}</p>
 {{end}}</div>

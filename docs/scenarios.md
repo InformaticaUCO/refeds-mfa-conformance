@@ -144,12 +144,15 @@ The operator answers 13 of the 15: yes, no or not known, where yes means met. In
 are never an outcome, and change none. The suite attaches the answers of the tester that bear on them (R-4.1-b, R-4.1-d, R-4.2.5-b,
 R-4.2.5-c).
 
-The definitions are not asked but derived (A-16). They are “no” if any of their entries is, “yes” if all are, and otherwise open:
+The definitions are not asked but derived (A-16). They are “yes” if all their entries are and the scenarios contradict none,
+“no” if an entry that decides it is, and otherwise open:
 
-| Entry | Derived from |
-|---|---|
-| R-3.4-a | R-3.1-a, R-3.2-b, R-3.2-c, R-3.2-d and the outcome of R-4.2.4.1-a |
-| R-3.5-c | R-3.4-a, R-3.5-a and R-3.5-b |
+| Entry | Derived from | “No” if |
+|---|---|---|
+| R-3.4-a | R-3.1-a, R-3.2-b, R-3.2-c, R-3.2-d and the outcome of R-4.2.4.1-a | Any of them is |
+| R-3.5-c | R-3.4-a, R-3.5-a and R-3.5-b | R-3.5-a or R-3.5-b is |
+
+A “no” in R-3.4-a leaves R-3.5-c open: the failure may be in a way in that is not taken for phishing-resistant.
 
 The report warns that a “yes” is wrong only if the last attempt at a scenario shows it, with the strength performed known:
 
