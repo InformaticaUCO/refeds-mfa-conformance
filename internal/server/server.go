@@ -136,12 +136,14 @@ func (h *server) start(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	var req *sp.Request
+	var scenario string
 	err := h.reports.With(id, func(open *run.Run) (err error) {
+		scenario, _ = open.Place(id)
 		req, err = open.Begin(id)
 		return err
 	})
 	if err != nil {
-		h.fail(w, err)
+		h.failIn(w, err, scenario)
 		return
 	}
 	if req.Redirect != "" {
@@ -164,28 +166,28 @@ func (h *server) acs(w http.ResponseWriter, r *http.Request) {
 		h.message(w, code, "The response could not be read", err.Error(), "")
 		return
 	}
-	id, refusal, err := h.receive(r.PostForm.Get("RelayState"), r.PostForm.Get("SAMLResponse"))
+	relayState := r.PostForm.Get("RelayState")
+	var scenario, refusal string
+	var number int
+	err := h.reports.With(relayState, func(open *run.Run) (err error) {
+		scenario, number = open.Place(relayState)
+		_, refusal, err = open.Receive(relayState, r.PostForm.Get("SAMLResponse"))
+		return err
+	})
 	if err != nil && status(err) == http.StatusInternalServerError {
 		h.message(w, http.StatusInternalServerError, "Response not recorded", err.Error()+". The exchange is still open: solve the problem and reload this page to send the response again.", "")
 		return
 	}
 	if err != nil {
-		h.fail(w, err)
+		h.failIn(w, err, scenario)
 		return
 	}
 	if refusal != "" {
-		h.message(w, http.StatusBadRequest, "Response refused", refusal+". The exchange is still open: it waits for a valid response.", id)
+		h.message(w, http.StatusBadRequest, "Response refused", refusal+". The exchange is still open: it waits for a valid response.", scenario)
 		return
 	}
-	h.message(w, http.StatusOK, "Response recorded", "Now answer the questions of the scenario.", id)
-}
-
-func (h *server) receive(relayState, response string) (scenario, refusal string, err error) {
-	err = h.reports.With(relayState, func(open *run.Run) (err error) {
-		scenario, refusal, err = open.Receive(relayState, response)
-		return err
-	})
-	return scenario, refusal, err
+	render(w, http.StatusOK, "message.html", map[string]string{"Title": "Response recorded", "Text": "Now answer the questions of the scenario.",
+		"Scenario": scenario, "Exchange": strconv.Itoa(number)})
 }
 
 func status(err error) int {
@@ -205,7 +207,10 @@ func status(err error) int {
 	return http.StatusInternalServerError
 }
 
-func (h *server) fail(w http.ResponseWriter, err error) {
+func (h *server) fail(w http.ResponseWriter, err error) { h.failIn(w, err, "") }
+
+// failIn also links to the scenario, if there is one.
+func (h *server) failIn(w http.ResponseWriter, err error, scenario string) {
 	if errors.Is(err, run.ErrClosed) {
 		h.message(w, status(err), "The report is not open", err.Error()+". Continue it in the home page, in another window, and then reload this one.", "")
 		return
@@ -213,7 +218,8 @@ func (h *server) fail(w http.ResponseWriter, err error) {
 	if wait, ok := errors.AsType[*run.WaitError](err); ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Left.Seconds()))))
 	}
-	h.message(w, status(err), "Not possible", err.Error(), "")
+	text := strings.TrimSuffix(err.Error(), ": "+run.ErrState.Error()) // the title says it
+	h.message(w, status(err), "Not possible", strings.ToUpper(text[:1])+text[1:]+".", scenario)
 }
 
 func render(w http.ResponseWriter, code int, name string, data any) {
