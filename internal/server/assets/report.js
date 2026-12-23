@@ -240,6 +240,11 @@
 
   readURL();
   init();
-  if (byID(location.hash)) visit(location.hash);
+  if (byID(location.hash)) {
+    visit(location.hash);
+    addEventListener("load", () => { // the browser goes to the fragment by itself and drops the focus
+      if (document.activeElement === document.body) visit(location.hash);
+    });
+  }
   window.reportPage = { init };
 })();
