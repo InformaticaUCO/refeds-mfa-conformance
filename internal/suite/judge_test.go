@@ -228,6 +228,68 @@ func TestFirstExchangeNotReady(t *testing.T) {
 	}
 }
 
+// What the tester said while still trying is not judged until it is confirmed.
+func TestAnswersFromBeforeTheResponse(t *testing.T) {
+	const early = "exchange 1: the answers are from before the response: confirm or correct them now that it has arrived"
+	yes, no := true, false
+	x := func(n int, o *Observation, a Answers) *Exchange {
+		return &Exchange{Request: General, Sent: at(n, 0), Received: at(n, time.Second), Response: o, Answers: &a}
+	}
+	g := assertion(at(0, 0), GeneralID)
+	trying := Answers{Asked: pw, Completed: pw, StillTrying: &yes}
+	confirmed := Answers{Asked: pw, Completed: pw}
+	for _, tt := range []struct {
+		name  string
+		id    string
+		xs    []*Exchange
+		fails bool
+		why   []string
+	}{
+		{"valid response", "S-03", []*Exchange{x(0, g, trying)}, false, []string{early}},
+		{"confirmed", "S-03", []*Exchange{x(0, g, confirmed)}, true, []string{"exchange 1: what the tester completed is not what the scenario needs"}},
+		{"refused response", "S-03", []*Exchange{x(0, &Observation{Refusal: "wrong audience"}, trying)}, false, []string{"exchange 1: response refused: wrong audience"}},
+		{"no response", "S-03", []*Exchange{x(0, nil, trying)}, false, []string{"exchange 1: no response yet"}},
+		{"abandoned", "S-04", []*Exchange{x(0, nil, Answers{Asked: pw, Completed: pw, StillTrying: &no, WayOut: &no})}, true, nil},
+		{"later exchange", "S-14", []*Exchange{x(0, g, trying), x(1, g, Answers{Asked: nothing})}, false, []string{early}},
+		{"later exchange that fails by itself", "S-14", []*Exchange{x(0, g, trying), x(1, assertion(at(0, 0), GeneralID+"/"), Answers{Asked: nothing})}, true, []string{early}},
+		{"earlier exchange", "S-14", []*Exchange{x(0, g, Answers{Asked: gen, Completed: gen}), x(1, g, trying)}, false, []string{strings.Replace(early, "1", "2", 1)}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := Find(tt.id).Judge(minute, tt.xs)
+			if f := failures(r); len(f) > 0 != tt.fails {
+				t.Errorf("failed %v", f)
+			}
+			if !slices.Equal(r.Pending, tt.why) {
+				t.Errorf("not judged: %q, want %q", r.Pending, tt.why)
+			}
+		})
+	}
+}
+
+// Neither the warnings nor the manual evidence rest on answers that are missing or not confirmed.
+func TestEvidenceNeedsConfirmedAnswers(t *testing.T) {
+	yes := true
+	x := func(n int, r Request, ref string, a *Answers) *Exchange {
+		return &Exchange{Request: r, Sent: at(n, 0), Received: at(n, time.Second), Response: assertion(at(n, 0), ref), Answers: a}
+	}
+	trying := &Answers{Asked: gen, Completed: pw, StillTrying: &yes}
+	r := reportOf(minute.Declarations, &Attempt{Scenario: "S-18", Exchanges: []*Exchange{
+		x(0, None, passOnly, &Answers{Asked: pw, Completed: pw}), x(1, General, GeneralID, trying)}})
+	if len(r.Warnings) > 0 || len(entryIn(r, "R-4.1-b").Answers) > 0 {
+		t.Errorf("%q %q", r.Warnings, entryIn(r, "R-4.1-b").Answers)
+	}
+	for name, first := range map[string]*Answers{"not confirmed": trying, "missing": nil} {
+		r := reportOf(Declarations{General: true, UserG: true}, &Attempt{Scenario: "S-14", Exchanges: []*Exchange{
+			x(0, General, GeneralID, first), x(1, General, PHRID, &Answers{Asked: nothing})}})
+		if got := entryIn(r, "R-4.1-d").Answers; len(got) > 0 {
+			t.Errorf("%s: evidence on what was completed in the session: %q", name, got)
+		}
+		if len(r.Warnings) != 1 {
+			t.Errorf("%s: the identifier of the later exchange contradicts D-2 anyway: %q", name, r.Warnings)
+		}
+	}
+}
+
 func errorWith(ref string) *Observation {
 	o := assertion(at(0, 5*time.Second), ref)
 	o.Status = other

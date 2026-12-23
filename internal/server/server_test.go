@@ -258,6 +258,34 @@ func TestQ2(t *testing.T) {
 	}
 }
 
+func TestEarlyAnswersByTheAPI(t *testing.T) {
+	c := setup(t)
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/S-03/attempts", nil, &a)
+	x := a.Exchanges[0]
+	_, _, h := c.do(http.MethodGet, x.StartURL, "", "")
+	answer := func(in map[string]any) {
+		t.Helper()
+		if code := c.json(http.MethodPost, "/api/exchanges/"+x.ID+"/answers", in, nil); code != http.StatusNoContent {
+			t.Fatal(code)
+		}
+	}
+	answer(map[string]any{"asked": []string{"password"}, "completed": []string{"password"}, "still_trying": true})
+	login, msg, relay := c.idp.SignIn(h.Get("Location"), x.Complete, 0)
+	c.post("/saml/acs", url.Values{"SAMLResponse": {msg}, "RelayState": {relay}})
+	var rep suite.Report
+	c.json(http.MethodGet, "/api/report", nil, &rep)
+	if rep.HasNotMet || rep.Summary[suite.Met] > 0 {
+		t.Errorf("judged by the early answers: %+v", rep.Summary)
+	}
+	answer(map[string]any{"asked": login.Asked, "completed": login.Completed})
+	rep = suite.Report{}
+	c.json(http.MethodGet, "/api/report", nil, &rep)
+	if rep.HasNotMet || rep.Summary[suite.Met] == 0 {
+		t.Errorf("not judged by the confirmed answers: %+v", rep.Summary)
+	}
+}
+
 // What the IdP sends is shown, never run.
 func TestUntrustedContentIsEscaped(t *testing.T) {
 	c := setup(t)
