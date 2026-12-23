@@ -1,3 +1,4 @@
 .live { position: sticky; bottom: 0; z-index: 2; }
 .live p { margin: 0; padding: var(--s2) var(--s3); border: 1px solid var(--departs); border-radius: var(--radius); background: var(--departs-bg); }
-main:focus, main [tabindex="-1"]:focus { outline: none; }
+@media print { .live, .links { display: none; } }
+main [tabindex="-1"]:focus { outline: none; }

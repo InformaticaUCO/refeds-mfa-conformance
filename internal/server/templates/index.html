@@ -27,7 +27,7 @@
 {{end}}
 <h2>Scenarios</h2>
 <ol class="scenarios">
-{{range .Board.Scenarios}}<li class="{{.Standing}}" id="{{.ID}}">
+{{range .Board.Scenarios}}<li class="{{.Standing}}{{if .Stale}} stale{{end}}" id="{{.ID}}">
 <a href="/scenarios/{{.ID}}"><code>{{.ID}}</code> <span>{{.Title}}</span></a>
 <span class="state">{{template "standing" .}}</span>
 {{if eq .Standing "done" "automatic"}}<span class="tallies">{{template "tallies" .Outcomes}}</span>{{end}}

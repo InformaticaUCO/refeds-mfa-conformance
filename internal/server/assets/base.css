@@ -102,6 +102,7 @@ button:disabled { color: var(--muted); border-color: var(--line); cursor: defaul
 .verdicts li { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 16rem; align-items: baseline; gap: 0 var(--s3); padding: .2rem 0; }
 .by-entry li { grid-template-columns: 6.5rem minmax(0, 1fr) 16rem; }
 .verdicts a { white-space: nowrap; }
+.verdicts .o { justify-self: start; }
 .reason { overflow-wrap: anywhere; }
 .rule { color: var(--muted); white-space: nowrap; }
 .flag { color: var(--departs); white-space: nowrap; }

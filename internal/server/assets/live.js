@@ -1,6 +1,6 @@
 "use strict";
-// Follows the run. When the suite says that something changed, this asks for the same page again and puts its <main> in place
-// of the one shown: the server makes all the content, and what comes from the IdP arrives escaped.
+// Follows the run. When the suite says that something changed, this asks for the same page again and shows the content of
+// its <main>: the server makes all the content, and what comes from the IdP arrives escaped.
 (() => {
   const all = (selector, root = document) => [...root.querySelectorAll(selector)];
   const page = () => document.querySelector("main[data-version]");
@@ -59,8 +59,8 @@
   let held = false;
 
   function dirty() {
-    return all("main form:not(.tools) :is(input, textarea)").some((el) =>
-      el.type !== "hidden" && (el.checked !== el.defaultChecked || el.value !== el.defaultValue));
+    return all("main form:not(.tools) :is(input:not([type=hidden]), textarea)").some((el) =>
+      ["checkbox", "radio"].includes(el.type) ? el.checked !== el.defaultChecked : el.value !== el.defaultValue);
   }
 
   function hold() {
@@ -101,36 +101,36 @@
   const twin = (el, root) => all(el.localName, root).find((e) => mark(e) === mark(el));
 
   function swap(next) {
-    const old = page();
-    const active = old.contains(document.activeElement) ? document.activeElement : null;
+    const main = page();
+    const active = main.contains(document.activeElement) ? document.activeElement : null;
     const caret = active?.type === "search" || active?.type === "text" ? [active.selectionStart, active.selectionEnd] : null;
-    const anchor = scrollY > 0 ? all("[id], [data-key]", old).find((el) => el.getClientRects().length && el.getBoundingClientRect().top >= 0) : null;
+    const anchor = scrollY > 0 ? all("[id], [data-key]", main).find((el) => el.getClientRects().length && el.getBoundingClientRect().top >= 0) : null;
     const top = anchor?.getBoundingClientRect().top;
     const [x, y] = [scrollX, scrollY];
-    const scrolled = all("pre", old).filter((pre) => pre.scrollTop > 0).map((pre) => [pre, pre.scrollTop]);
-    const toggled = all("details[data-key]", old).filter((d) => folds.has(d.dataset.key) && d.open !== folds.get(d.dataset.key));
+    const scrolled = all("pre", main).filter((pre) => pre.scrollTop > 0).map((pre) => [pre, pre.scrollTop]);
+    const toggled = all("details[data-key]", main).filter((d) => folds.has(d.dataset.key) && d.open !== folds.get(d.dataset.key));
 
     folds = defaults(next);
     for (const d of toggled) {
       const same = twin(d, next);
       if (same) same.open = d.open;
     }
-    old.replaceWith(next);
-    shown = next.dataset.version;
+    main.replaceChildren(...next.childNodes);
+    shown = main.dataset.version = next.dataset.version;
     window.reportPage?.init();
     start();
 
     if (active) {
-      const same = twin(active, next);
-      (same ?? next.querySelector("[tabindex='-1']")).focus({ preventScroll: true });
+      const same = twin(active, main);
+      (same ?? main.querySelector("[tabindex='-1']")).focus({ preventScroll: true });
       if (same && caret) same.setSelectionRange(...caret);
     }
     for (const [pre, at] of scrolled) {
-      const same = twin(pre, next);
+      const same = twin(pre, main);
       if (same) same.scrollTop = at;
     }
     scrollTo(x, y);
-    const same = anchor && twin(anchor, next);
+    const same = anchor && twin(anchor, main);
     if (same?.getClientRects().length) scrollBy(0, same.getBoundingClientRect().top - top);
   }
 

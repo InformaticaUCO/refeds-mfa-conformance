@@ -57,13 +57,17 @@ cp config.example.json config.json   # and edit it
 
 2. Open `base_url` in one browser and choose “New report”, or “Continue” in a saved one. Use another
    browser, or a private window, as the browser of the user. Each scenario says what to do there and
-   gives the address to open.
-3. After each exchange, answer what the IdP asked for. The suite cannot see it, and without
-   the answer nothing is judged.
+   gives the address to open, with a button to copy it.
+3. The home page shows the progress and the next scenario. The page of a scenario shows only what is
+   due: start, open the address, wait, or answer what the IdP asked for. The suite cannot see that,
+   and without the answer nothing is judged. Earlier answers can be corrected.
+   The pages change by themselves when something happens, and say so if they lose the connection. They
+   never change a form that you are filling in. Without JavaScript, reload them.
    If a response is refused, the exchange goes on waiting for a valid one. Each exchange sends
    its request only once: if the login is lost, restart the exchange in the page of the scenario.
 4. Stop the suite with Ctrl+C. It writes `report.html` and `report.json` of the open report in
-   `report_dir`. If none is open, it writes nothing.
+   `report_dir`. If none is open, it writes nothing. The home page also has both files to download,
+   without stopping.
 
 ### Saved reports
 
@@ -75,7 +79,7 @@ arrives before you continue its report, continue it and reload that page.
 - If a change cannot be saved, it is not made, and no request is sent to the IdP.
 - A report is judged with the current declarations and clock tolerance. If the last attempt at a
   scenario does not fit them, because its requests or waits would be others, it stays in the file but
-  does not count, and the report asks to repeat the scenario.
+  does not count, and the pages say so and ask to repeat the scenario.
 - A report cannot continue if the IdP, the entity ID of the SP or the address that receives the
   responses changed, or if its file is damaged or has another version. The home page says why, and the
   file is left as it is.

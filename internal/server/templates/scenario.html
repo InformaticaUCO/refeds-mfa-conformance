@@ -70,7 +70,7 @@ Asked for: {{with .X.Answers.Asked}}{{list .}}{{else}}nothing{{end}}. Completed:
 
 {{define "reload"}}<noscript><p>Reload this page to see what changes.</p></noscript>{{end}}
 
-{{define "complete"}}<p>There, complete <b>{{list .Do}}</b> if the IdP asks for {{if gt (len .Do) 1}}them{{else}}it{{end}}, and decline anything else.{{if .Pause}} Wait {{.Pause}} between the two factors.{{end}}</p>{{end}}
+{{define "complete"}}<p>In the browser of the user, complete <b>{{list .Do}}</b> if the IdP asks for {{if gt (len .Do) 1}}them{{else}}it{{end}}, and decline anything else.{{if .Pause}} Wait {{.Pause}} between the two factors.{{end}}</p>{{end}}
 
 {{define "questions"}}<form method="post" action="/exchanges/{{.X.ID}}/answers" autocomplete="off">
 <input type="hidden" name="scenario" value="{{.Scenario}}">

@@ -14,10 +14,11 @@ h2 { margin: var(--s8) 0 var(--s2); font-size: 1.25rem; }
 
 .scenarios { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .scenarios li { display: grid; grid-template-columns: minmax(0, 1fr) 15rem 17rem; align-items: baseline; gap: var(--s1) var(--s4); padding: var(--s2); border-bottom: 1px solid var(--line); }
-.scenarios a { display: flex; gap: var(--s3); }
+.scenarios a { display: flex; align-items: baseline; gap: var(--s3); }
+.scenarios code { white-space: nowrap; }
 .state { color: var(--muted); font-size: .9375rem; }
 .under-way .state { color: var(--accent); font-weight: 600; }
-.repeat .state, .unavailable .state:has(b) { color: var(--departs); font-weight: 600; }
+.stale .state { color: var(--departs); font-weight: 600; }
 
 .saved { margin: var(--s4) 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .saved li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); padding: var(--s3) var(--s2); border-bottom: 1px solid var(--line); }
