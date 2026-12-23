@@ -28,7 +28,7 @@ fieldset { margin: .6rem 0; border: 1px solid #8886; }
 
 {{define "verdicts"}}{{if .}}<table>
 <tr><th>Entry</th><th>Outcome</th><th>Rule</th><th>Reason</th></tr>
-{{range .}}<tr><td>{{.Entry}}</td><td>{{template "outcome" .Outcome}}</td><td>{{.Rule}}</td><td>{{.Reason}}</td></tr>
+{{range .}}<tr><td>{{.Entry}}</td><td>{{template "outcome" .Outcome}}{{if .Unsigned}} (unsigned message){{end}}</td><td>{{.Rule}}</td><td>{{.Reason}}</td></tr>
 {{end}}</table>{{end}}{{end}}
 
 {{define "summary"}}<p>{{range $o, $n := .Summary}}{{template "outcome" $o}}: {{$n}} · {{end}}{{if .HasNotMet}}<strong>Some requirements are not met.</strong>{{else}}No breach found in what was judged.{{end}}</p>

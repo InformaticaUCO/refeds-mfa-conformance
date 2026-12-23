@@ -32,9 +32,10 @@ const (
 
 func main() {
 	path := flag.String("config", "config.json", "configuration `file`")
+	exposed := flag.Bool("allow-remote", false, "accept a listen address that other machines can reach: there is no access control")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code, err := serve(ctx, *path)
+	code, err := serve(ctx, *path, *exposed)
 	stop()
 	if err != nil {
 		log.Print(err)
@@ -43,10 +44,16 @@ func main() {
 }
 
 // serve runs until ctx is done, and then writes the report.
-func serve(ctx context.Context, path string) (int, error) {
+func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 	c, err := config.Load(path)
 	if err != nil {
 		return exitError, err
+	}
+	if c.Exposed() {
+		if !allowRemote {
+			return exitError, fmt.Errorf("listen: other machines can reach %q, and the suite has no access control; use a loopback address, or -allow-remote if it is intended", c.Listen)
+		}
+		log.Printf("WARNING: other machines may reach %s, and the suite has no access control", c.Listen)
 	}
 	idp, err := c.Metadata(ctx)
 	if err != nil {

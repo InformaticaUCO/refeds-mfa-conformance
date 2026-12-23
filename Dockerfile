@@ -9,4 +9,5 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /suite /suite
 WORKDIR /data
 EXPOSE 8080
-ENTRYPOINT ["/suite", "-config", "/data/config.json"]
+# Inside the container every address is remote. Publish the port only on 127.0.0.1.
+ENTRYPOINT ["/suite", "-allow-remote", "-config", "/data/config.json"]

@@ -33,6 +33,17 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestExposed(t *testing.T) {
+	for listen, want := range map[string]bool{
+		"127.0.0.1:80": false, "[::1]:80": false, "localhost:80": false,
+		":80": true, "0.0.0.0:80": true, "[::]:80": true, "192.0.2.1:80": true, "sp.example.org:80": true, "nonsense": true,
+	} {
+		if c := (&Config{Listen: listen}); c.Exposed() != want {
+			t.Errorf("%s: %v", listen, !want)
+		}
+	}
+}
+
 func TestExampleLoads(t *testing.T) {
 	if _, err := Load("../../config.example.json"); err != nil {
 		t.Error(err)

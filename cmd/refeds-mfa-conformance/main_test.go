@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,7 +48,7 @@ func TestServe(t *testing.T) {
 			defer cancel()
 			done := make(chan int, 1)
 			go func() {
-				code, err := serve(ctx, filepath.Join(dir, "config.json"))
+				code, err := serve(ctx, filepath.Join(dir, "config.json"), false)
 				if err != nil {
 					t.Error(err)
 				}
@@ -109,7 +110,20 @@ func TestServe(t *testing.T) {
 }
 
 func TestServeRefusesBadConfiguration(t *testing.T) {
-	if code, err := serve(t.Context(), "missing.json"); code != exitError || err == nil {
+	if code, err := serve(t.Context(), "missing.json", false); code != exitError || err == nil {
 		t.Errorf("%d %v", code, err)
+	}
+}
+
+func TestServeRefusesAnExposedAddress(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(p, []byte(`{"listen":"0.0.0.0:0","base_url":"http://localhost","idp_metadata":"missing.xml"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := serve(t.Context(), p, false); code != exitError || err == nil || !strings.Contains(err.Error(), "-allow-remote") {
+		t.Errorf("%d %v", code, err)
+	}
+	if _, err := serve(t.Context(), p, true); err == nil || !strings.Contains(err.Error(), "idp_metadata") {
+		t.Errorf("allowed, so it goes on to the metadata: %v", err)
 	}
 }

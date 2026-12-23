@@ -3,6 +3,7 @@ package run
 import (
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"maps"
 	"net/url"
@@ -83,7 +84,7 @@ func drive(t *testing.T, r *Run, idp *fakeidp.IdP, id string, who tester) suite.
 		if login.NoResponse {
 			no := false
 			ans.StillTrying, ans.WayOut = &no, &no
-		} else if _, err := r.Receive(relay, msg); err != nil {
+		} else if _, _, err := r.Receive(relay, msg); err != nil {
 			t.Fatal(err)
 		}
 		if who.answer != nil {
@@ -475,7 +476,7 @@ func TestReplayInAnotherExchange(t *testing.T) {
 	}
 	_, msg, _ := idp.SignIn(urls[0], []suite.Factor{suite.Password, suite.SecondFactor}, 0)
 	for _, id := range ids {
-		if _, err := r.Receive(id, msg); err != nil {
+		if _, _, err := r.Receive(id, msg); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -627,26 +628,47 @@ func TestOrderOfExchanges(t *testing.T) {
 	if _, err := r.Begin(x2); !errors.Is(err, ErrState) {
 		t.Errorf("second before the first: %v", err)
 	}
-	if _, err := r.Receive(x1, ""); !errors.Is(err, ErrState) {
+	if _, _, err := r.Receive(x1, ""); !errors.Is(err, ErrState) {
 		t.Errorf("response to a request not sent: %v", err)
 	}
 	old, err := r.Begin(x1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := r.Begin(x1) // the tester reloads
-	if err != nil || req.ID == old.ID {
+	if _, err := r.Begin(x1); !errors.Is(err, ErrState) { // the tester reloads, or the browser fetches it ahead
 		t.Fatalf("repeat: %v", err)
 	}
-	_, msg, relay := idp.SignIn(req.Redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
-	if _, err := r.Receive("nonsense", msg); !errors.Is(err, ErrNotFound) {
-		t.Errorf("unknown RelayState: %v", err)
+	if x, _, _ := r.Exchange(x1); x.RequestID != old.ID {
+		t.Error("a reload changed the request")
 	}
-	if _, err := r.Receive(relay, msg); err != nil {
+	if err := r.Restart(x1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Receive(relay, msg); !errors.Is(err, ErrState) {
+	if x, _, _ := r.Exchange(x1); !x.Sent.IsZero() || x.RequestID != "" {
+		t.Errorf("restarted: %+v", x)
+	}
+	req, err := r.Begin(x1)
+	if err != nil || req.ID == old.ID {
+		t.Fatalf("after a restart: %v", err)
+	}
+	_, msg, relay := idp.SignIn(req.Redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	if _, _, err := r.Receive("nonsense", msg); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown RelayState: %v", err)
+	}
+	if _, _, err := r.Receive(relay, msg); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.Receive(relay, msg); !errors.Is(err, ErrState) {
 		t.Errorf("replay: %v", err)
+	}
+	if err := r.Restart(x1); !errors.Is(err, ErrState) {
+		t.Errorf("restart of a finished exchange: %v", err)
+	}
+	if err := r.Restart(x2); !errors.Is(err, ErrState) {
+		t.Errorf("restart of an exchange not started: %v", err)
+	}
+	if err := r.Restart("nonsense"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("restart of nothing: %v", err)
 	}
 	var wait *WaitError
 	if _, err := r.Begin(x2); !errors.As(err, &wait) {
@@ -683,5 +705,130 @@ func TestManualEvidence(t *testing.T) {
 	}
 	if n := slices.Sorted(maps.Values(rep.Summary)); len(n) == 0 {
 		t.Error("empty summary")
+	}
+}
+
+// begin starts the first exchange of a scenario.
+func begin(t *testing.T, r *Run, id string) (first, next, redirect string) {
+	t.Helper()
+	a, err := r.Start(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := r.Begin(a.Exchanges[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Exchanges) > 1 {
+		next = a.Exchanges[1].ID
+	}
+	return a.Exchanges[0].ID, next, req.Redirect
+}
+
+func TestRefusedMessageDoesNotEndTheExchange(t *testing.T) {
+	r, idp := setup(t, all)
+	id, next, redirect := begin(t, r, "S-14")
+	if _, why, err := r.Receive(id, "bm8="); err != nil || why == "" {
+		t.Fatalf("%q %v", why, err)
+	}
+	if x, _, _ := r.Exchange(id); x.Finished() || x.Response == nil {
+		t.Errorf("%+v", x)
+	}
+	if s := scenario(r.Report(), "S-14"); !strings.Contains(strings.Join(s.NotJudged, " "), "response refused") {
+		t.Errorf("%q", s.NotJudged)
+	}
+	idp.Clock.Advance(time.Hour)
+	if _, err := r.Begin(next); !errors.Is(err, ErrState) {
+		t.Errorf("the next exchange cannot begin after a refused message: %v", err)
+	}
+	_, msg, _ := idp.SignIn(redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	if _, why, err := r.Receive(id, msg); err != nil || why != "" {
+		t.Fatalf("%q %v", why, err)
+	}
+	if x, _, _ := r.Exchange(id); !x.Answered() || len(x.Response.Statements) != 1 {
+		t.Errorf("%+v", x)
+	}
+	if _, _, err := r.Receive(id, "bm8="); !errors.Is(err, ErrState) {
+		t.Errorf("a message after the response: %v", err)
+	}
+}
+
+// The answer to a request that was restarted is refused, and the new one still works.
+func TestLateAnswerAfterRestart(t *testing.T) {
+	r, idp := setup(t, all)
+	id, _, redirect := begin(t, r, "S-03")
+	_, old, _ := idp.SignIn(redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	if err := r.Restart(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.Receive(id, old); !errors.Is(err, ErrState) {
+		t.Errorf("before the new request: %v", err)
+	}
+	req, err := r.Begin(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, why, err := r.Receive(id, old); err != nil || !strings.Contains(why, "another request") {
+		t.Errorf("%q %v", why, err)
+	}
+	_, msg, _ := idp.SignIn(req.Redirect, []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	if _, why, err := r.Receive(id, msg); err != nil || why != "" {
+		t.Errorf("%q %v", why, err)
+	}
+}
+
+// A message that takes long to read blocks nobody, and what changed meanwhile prevails.
+func TestReadingDoesNotBlock(t *testing.T) {
+	r, _ := setup(t, all)
+	id, _, _ := begin(t, r, "S-03")
+	reading, goOn := make(chan struct{}), make(chan struct{})
+	r.read = func(string, string, time.Time) *suite.Observation {
+		close(reading)
+		<-goOn
+		return &suite.Observation{}
+	}
+	done := make(chan error)
+	go func() {
+		_, _, err := r.Receive(id, "")
+		done <- err
+	}()
+	<-reading
+	free := make(chan error)
+	go func() {
+		r.Report()
+		free <- r.Restart(id)
+	}()
+	select {
+	case err := <-free:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the run is blocked while a message is read")
+	}
+	close(goOn)
+	if err := <-done; !errors.Is(err, ErrState) {
+		t.Errorf("an answer read after a restart: %v", err)
+	}
+	if x, _, _ := r.Exchange(id); x.Response != nil {
+		t.Error("the answer was recorded")
+	}
+}
+
+// The status of an unsigned message decides nothing unless it names its issuer and the request.
+func TestAnonymousMessageDecidesNothing(t *testing.T) {
+	for _, code := range []string{suite.StatusSuccess, "urn:oasis:names:tc:SAML:2.0:status:Responder"} {
+		r, _ := setup(t, all)
+		id, _, _ := begin(t, r, "S-04")
+		msg := `<p:Response xmlns:p="urn:oasis:names:tc:SAML:2.0:protocol" Version="2.0"><p:Status><p:StatusCode Value="` + code + `"><p:StatusCode Value="` + suite.StatusNoAuthnContext + `"/></p:StatusCode></p:Status></p:Response>`
+		if _, _, err := r.Receive(id, base64.StdEncoding.EncodeToString([]byte(msg))); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Answer(id, suite.Answers{Asked: []suite.Factor{suite.Password}, Completed: []suite.Factor{suite.Password}}); err != nil {
+			t.Fatal(err)
+		}
+		if s := scenario(r.Report(), "S-04"); len(s.Verdicts) > 0 || len(s.NotJudged) == 0 {
+			t.Errorf("%s: %+v", code, s.Verdicts)
+		}
 	}
 }

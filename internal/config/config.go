@@ -93,6 +93,13 @@ func within(dir, p string) string {
 
 func isURL(s string) bool { return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://") }
 
+// Exposed says that other machines can reach the address to listen on.
+func (c *Config) Exposed() bool {
+	host, _, err := net.SplitHostPort(c.Listen)
+	ip := net.ParseIP(host)
+	return err != nil || host != "localhost" && (ip == nil || !ip.IsLoopback())
+}
+
 // Metadata reads the metadata of the IdP from its file or URL.
 func (c *Config) Metadata(ctx context.Context) (*saml.EntityDescriptor, error) {
 	b, err := c.readMetadata(ctx)

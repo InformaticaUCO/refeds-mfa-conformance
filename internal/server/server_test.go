@@ -234,6 +234,57 @@ func TestUntrustedContentIsEscaped(t *testing.T) {
 	}
 }
 
+func TestRestart(t *testing.T) {
+	c := setup(t)
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/S-03/attempts", nil, &a)
+	x := a.Exchanges[0]
+	if code, _, _ := c.do(http.MethodGet, x.StartURL, "", "", "Sec-Purpose", "prefetch;prerender"); code != http.StatusServiceUnavailable {
+		t.Errorf("prefetch: %d", code)
+	}
+	_, _, h := c.do(http.MethodGet, x.StartURL, "", "")
+	if h.Get("Location") == "" {
+		t.Fatal("a prefetch used up the start")
+	}
+	if code, body, _ := c.do(http.MethodGet, x.StartURL, "", ""); code != http.StatusConflict || !strings.Contains(body, "already started") {
+		t.Errorf("reload: %d %s", code, body)
+	}
+	if code, body, _ := c.post("/saml/acs", url.Values{"SAMLResponse": {"bm8="}, "RelayState": {x.ID}}); code != http.StatusBadRequest || !strings.Contains(body, "still open") {
+		t.Errorf("refused message: %d %s", code, body)
+	}
+	_, body, _ := c.do(http.MethodGet, "/scenarios/S-03", "", "")
+	if !strings.Contains(body, "/exchanges/"+x.ID+"/restart") {
+		t.Error("no way to restart in the page")
+	}
+	if code, _, h := c.post("/exchanges/"+x.ID+"/restart", url.Values{"scenario": {"S-03"}}); code != http.StatusSeeOther || h.Get("Location") != "/scenarios/S-03" {
+		t.Errorf("restart: %d", code)
+	}
+	if code := c.json(http.MethodPost, "/api/exchanges/"+x.ID+"/restart", nil, nil); code != http.StatusConflict {
+		t.Errorf("restart of an exchange not started: %d", code)
+	}
+	c.do(http.MethodGet, x.StartURL, "", "")
+	if code := c.json(http.MethodPost, "/api/exchanges/"+x.ID+"/restart", nil, nil); code != http.StatusNoContent {
+		t.Errorf("restart by the API: %d", code)
+	}
+	c.signIn(c.idp, x)
+}
+
+func TestUnsignedIsFlaggedInTheReport(t *testing.T) {
+	for _, signed := range []bool{true, false} {
+		c := setup(t)
+		c.idp.SignResponse = signed
+		var a attempt
+		c.json(http.MethodPost, "/api/scenarios/S-04/attempts", nil, &a)
+		c.signIn(c.idp, a.Exchanges[0])
+		c.json(http.MethodPost, "/api/exchanges/"+a.Exchanges[0].ID+"/answers", suite.Answers{Asked: []suite.Factor{suite.Password}, Completed: []suite.Factor{suite.Password}}, nil)
+		_, body, _ := c.do(http.MethodGet, "/report", "", "")
+		entries, _, _ := strings.Cut(body, "<h2>Scenarios</h2>")
+		if strings.Contains(entries, "(unsigned message)") == signed {
+			t.Errorf("signed %v: wrong flag in the table of requirements", signed)
+		}
+	}
+}
+
 func TestRefusals(t *testing.T) {
 	c := setup(t)
 	big := url.Values{"SAMLResponse": {strings.Repeat("A", maxResponse+1)}, "RelayState": {"x"}}

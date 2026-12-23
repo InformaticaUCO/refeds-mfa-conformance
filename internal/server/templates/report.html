@@ -8,7 +8,7 @@
 <table>
 <tr><th>Entry</th><th>Level</th><th>Outcome</th><th>Scenarios</th></tr>
 {{range .Entries}}<tr><td>{{.ID}}<br><small>{{.Text}}</small></td><td>{{.Level}}</td><td>{{template "outcome" .Outcome}}</td>
-<td>{{range .Verdicts}}<div>{{.Scenario}}{{if and .Rule (ne .Rule .Scenario)}} {{.Rule}}{{end}}: {{template "outcome" .Outcome}}. {{.Reason}}</div>{{end}}{{range .Answers}}<div>{{.}}</div>{{end}}</td></tr>
+<td>{{range .Verdicts}}<div>{{.Scenario}}{{if and .Rule (ne .Rule .Scenario)}} {{.Rule}}{{end}}: {{template "outcome" .Outcome}}{{if .Unsigned}} (unsigned message){{end}}. {{.Reason}}</div>{{end}}{{range .Answers}}<div>{{.}}</div>{{end}}</td></tr>
 {{end}}</table>
 
 <h2>Scenarios</h2>

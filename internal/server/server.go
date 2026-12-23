@@ -61,12 +61,14 @@ func New(r *run.Run, s *sp.SP, base *url.URL, listen string) http.Handler {
 	mux.HandleFunc("GET /scenarios/{id}", h.scenario)
 	mux.HandleFunc("POST /scenarios/{id}/attempts", h.newAttempt)
 	mux.HandleFunc("POST /exchanges/{id}/answers", h.answerForm)
+	mux.HandleFunc("POST /exchanges/{id}/restart", h.restartForm)
 	mux.HandleFunc("GET /report", h.report)
 
 	mux.HandleFunc("GET /api/scenarios", h.apiScenarios)
 	mux.HandleFunc("POST /api/scenarios/{id}/attempts", h.apiNewAttempt)
 	mux.HandleFunc("GET /api/exchanges/{id}", h.apiExchange)
 	mux.HandleFunc("POST /api/exchanges/{id}/answers", h.apiAnswers)
+	mux.HandleFunc("POST /api/exchanges/{id}/restart", h.apiRestart)
 	mux.HandleFunc("GET /api/report", h.apiReport)
 
 	outer := http.NewServeMux()
@@ -104,6 +106,10 @@ func (h *server) metadata(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *server) start(w http.ResponseWriter, r *http.Request) {
+	if strings.Contains(r.Header.Get("Sec-Purpose"), "prefetch") { // the user has not opened it yet
+		http.Error(w, "not available ahead of time", http.StatusServiceUnavailable)
+		return
+	}
 	req, err := h.run.Begin(r.PathValue("id"))
 	if err != nil {
 		h.fail(w, err)
@@ -129,9 +135,13 @@ func (h *server) acs(w http.ResponseWriter, r *http.Request) {
 		h.message(w, code, "The response could not be read", err.Error(), "")
 		return
 	}
-	id, err := h.run.Receive(r.PostForm.Get("RelayState"), r.PostForm.Get("SAMLResponse"))
+	id, refusal, err := h.run.Receive(r.PostForm.Get("RelayState"), r.PostForm.Get("SAMLResponse"))
 	if err != nil {
 		h.fail(w, err)
+		return
+	}
+	if refusal != "" {
+		h.message(w, http.StatusBadRequest, "Response refused", refusal+". The exchange is still open: it waits for a valid response.", id)
 		return
 	}
 	h.message(w, http.StatusOK, "Response recorded", "Now answer the questions of the scenario.", id)
@@ -305,7 +315,21 @@ func (h *server) answerForm(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	back := suite.Find(r.PostForm.Get("scenario"))
+	back(w, r)
+}
+
+func (h *server) restartForm(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	if err := h.run.Restart(r.PathValue("id")); err != nil {
+		h.fail(w, err)
+		return
+	}
+	back(w, r)
+}
+
+// back returns to the page of the scenario in the form.
+func back(w http.ResponseWriter, r *http.Request) {
+	back := suite.Find(r.PostFormValue("scenario"))
 	if back == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -375,6 +399,14 @@ func (h *server) apiAnswers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.run.Answer(r.PathValue("id"), a); err != nil {
+		apiFail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *server) apiRestart(w http.ResponseWriter, r *http.Request) {
+	if err := h.run.Restart(r.PathValue("id")); err != nil {
 		apiFail(w, err)
 		return
 	}
