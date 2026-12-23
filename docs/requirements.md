@@ -24,6 +24,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
   - *Yes*: a message shows whether it is met.
   - *Partly*: a message shows something, but not enough to decide in every case.
   - *No*: compliance and breach look the same to the SP.
+- **Applies to**: only in entries that depend on what the IdP offers.
 - **Precondition**: what must have happened before. An SP cannot check how the user authenticated, so it has to come from elsewhere.
 - **Scope**: *In*; *Manual check* (binds the IdP or its deployer, not observable); or *Out*, with the reason. It follows the scope in the README.
 
@@ -59,6 +60,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. The assertion carries an identifier for the strength, not the factors used.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 
 ### §3.2 Factor Independence
 
@@ -72,6 +74,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. Enrolment happens inside the IdP.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-17](#a-17)
 
 #### R-3.2-b
@@ -84,6 +87,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. The assertion does not describe the factors.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 
 #### R-3.2-c
 
@@ -95,6 +99,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. These processes take place outside the SAML exchange.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-17](#a-17)
 
 #### R-3.2-d
@@ -107,6 +112,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. It is a property of the factors the IdP accepts.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 
 #### R-3.2-e
 
@@ -118,6 +124,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. Same reason as R-3.2-b and R-3.2-c.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-18](#a-18)
 
 ### §3.4 General MFA
@@ -132,6 +139,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. The SP sees the claim (R-4.1-a), not whether the event qualifies.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-16](#a-16)
 
 ### §3.5 Phishing-Resistant MFA
@@ -187,6 +195,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion; in the request, in the same element of `<RequestedAuthnContext>`.
 - **Precondition**: The IdP signals General MFA in an assertion. When it has to is set by §4.2.2.
 - **Scope**: In
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-12](#a-12), [A-20](#a-20)
 
 #### R-4.1-b
@@ -199,6 +208,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. The identifier is visible, but a true and a false claim look the same.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 
 #### R-4.1-c
 
@@ -285,6 +295,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the General MFA identifier and no other.
 - **Precondition**: The SP requested only General MFA. The user completed General MFA without a phishing-resistant factor.
 - **Scope**: In
+- **Applies to**: IdPs that offer General MFA; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-8](#a-8), [A-13](#a-13), [A-15](#a-15), [A-17](#a-17)
 
 #### R-4.2.2.1-b
@@ -387,6 +398,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Partly. An unchanged `AuthnInstant` suggests reuse, but only the user sees whether the IdP prompted. Reusing and not reusing both conform.
 - **Precondition**: An IdP session exists that satisfies General or Phishing-Resistant MFA. The SP requested General MFA without `ForceAuthn`.
 - **Scope**: In
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-4](#a-4), [A-6](#a-6)
 
 #### R-4.2.3.2-b
@@ -399,6 +411,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion: the General MFA identifier, even if the session satisfies Phishing-Resistant MFA.
 - **Precondition**: An IdP session exists that satisfies General or Phishing-Resistant MFA. The SP requested General MFA without `ForceAuthn`. The IdP reused the session.
 - **Scope**: In
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 
 #### R-4.2.3.2-c
 
@@ -410,6 +423,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Partly. In `AuthnInstant`, within the limits given for each entry of §4.2.4.
 - **Precondition**: An IdP session exists that satisfies General or Phishing-Resistant MFA. The SP requested General MFA without `ForceAuthn`. The IdP reused the session.
 - **Scope**: In
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 
 ### §4.2.4 Authentication Time Requirements
 
@@ -458,6 +472,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Yes. `AuthnInstant` in `<AuthnStatement>` is present.
 - **Precondition**: The IdP asserted either identifier.
 - **Scope**: In
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-16](#a-16), [A-20](#a-20)
 
 #### R-4.2.4.2-a
@@ -470,6 +485,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Partly. Same limits as R-4.2.4-a.
 - **Precondition**: The IdP asserted either identifier. The start of the session, the time of each factor and which factors were required are known.
 - **Scope**: In
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-2](#a-2), [A-3](#a-3), [A-16](#a-16)
 
 #### R-4.2.4.3-a
@@ -482,6 +498,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: No. `AuthnInstant` does not say which factor it comes from.
 - **Precondition**: None: not observable.
 - **Scope**: Manual check
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 
 #### R-4.2.4.4-a
 
@@ -493,6 +510,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Yes. `AuthnInstant` compared between two assertions of the same IdP session.
 - **Precondition**: The SP already holds an assertion with either identifier. A second request was answered from the same session, with no interaction by the user.
 - **Scope**: In
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-1](#a-1)
 
 ### §4.2.5 Forced Authentication
@@ -606,6 +624,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Observable**: Yes. In the `<saml:AuthnContextClassRef>` of the assertion.
 - **Precondition**: The IdP signals that General or Phishing-Resistant MFA was achieved.
 - **Scope**: In
+- **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-12](#a-12)
 
 #### R-4.3-d
@@ -806,6 +825,10 @@ Sentences of sections 3 and 4 that create no obligation.
 
 Points where the text allows more than one reading, or two clauses clash. The order of the readings is not a
 preference. Those with a **Decision** by the maintainer are settled, except for what it leaves open; the rest are open.
+
+**Criterion**: ambiguities are decided by what the profile says and, where it is silent or allows two readings, by
+what the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0* (V1.0, 10 June 2026) says.
+The profile prevails over the guide. No other source is used.
 
 ### A-1
 
@@ -1068,7 +1091,7 @@ Sections 3 and 4 are normative, and §3 adds “unless noted otherwise”. Some 
 
 **Entries**: R-4.2.2.2-a, R-4.2.2.2-b, R-4.2.3.1-a, R-4.3-i
 
-**Decision** (2026-12-23): Reading 1: no. A conformant IdP need not support Phishing-Resistant MFA, or even MFA. It has to recognise the requests and answer with the identifier or with the error. Entries that need Phishing-Resistant MFA to have been performed are *not applicable* to an IdP that does not offer it. Its error response to such a request is still checked (R-4.2.2.2-b, R-4.3-h). Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §2.1, note.
+**Decision** (2026-12-23): Reading 1: no. A conformant IdP need not support Phishing-Resistant MFA, or even MFA. It has to answer the requests with the identifier or with the error. Entries that need General or Phishing-Resistant MFA to have been performed are *not applicable* to an IdP that does not offer it. Its error response to such a request is still checked (R-4.2.2.1-d, R-4.2.2.2-b, R-4.3-h, R-4.3-i). R-4.3-i stays: §4.3 of the profile requires the same second-level code whether the IdP does not understand the request or cannot satisfy it, so a conformant IdP may be in either case and the suite need not tell them apart. Source: *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0*, V1.0, §2.1, note.
 
 ### A-20
 
