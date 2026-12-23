@@ -23,7 +23,7 @@ those of [requirements.md](requirements.md).
 | Departs from a recommendation | A failure in an entry whose level, or effective level, is SHOULD or SHOULD NOT |
 | Conforms under the permissive reading of A-1 | General MFA asserted with the second factor skipped on a remembered device |
 | Not applicable | See [Not applicable](#not-applicable) |
-| Manual | The 15 entries for a manual check. The suite attaches the operator’s answers that bear on them (R-4.1-b, R-4.1-d, R-4.2.5-b, R-4.2.5-c), but gives no verdict |
+| Manual | The 15 entries for a manual check, except those that the declarations rule out. The suite attaches the operator’s answers that bear on them (R-4.1-b, R-4.1-d, R-4.2.5-b, R-4.2.5-c), but gives no verdict |
 | Recorded | For information: the behaviour is allowed, or the catalogue decides not to judge it |
 
 **Not judged** is not an outcome but the state of an entry with no verdict yet: no scenario ran, the tester did not follow
@@ -99,12 +99,12 @@ leaves out. Such an attempt gives no results, but if it had one “not met”, t
 | Declared | Entries not applicable |
 |---|---|
 | No D-1 | R-4.2.2.1-a |
-| No D-2 | R-4.1-c, R-4.2.2.1-b, R-4.2.2.1-c, R-4.2.2.2-a, R-4.2.3.1-a |
-| Neither | The above, and R-4.1-a, R-4.2.3.2-a, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.4.1-a, R-4.2.4.2-a, R-4.2.4.4-a, R-4.3-c |
+| No D-2 | R-3.5-a, R-3.5-b, R-3.5-c, R-4.1-d, R-4.1-c, R-4.2.2.1-b, R-4.2.2.1-c, R-4.2.2.2-a, R-4.2.3.1-a |
+| Neither | The above, and R-3.1-a, R-3.2-a, R-3.2-b, R-3.2-c, R-3.2-d, R-3.4-a, R-4.1-b, R-4.2.4.3-a, R-4.1-a, R-4.2.3.2-a, R-4.2.3.2-b, R-4.2.3.2-c, R-4.2.4.1-a, R-4.2.4.2-a, R-4.2.4.4-a, R-4.3-c |
 | Neither | R-4.2.4-a, R-4.2.4-b, R-4.3-a, R-4.3-e. The catalogue has no “Applies to” for them, but their checks need an identifier in the assertion (A-19) |
 | No D-3 | R-4.2.4-b: no challenge is skipped, so there is no effect on the time to limit |
 
-- Always applicable: R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.2.3-a, R-4.2.6-a, R-4.2.6-b, R-4.2.6-c, R-4.3-g, R-4.3-h and
+- Always applicable: the manual entries R-4.2.4-c, R-4.2.5-b and R-4.2.5-c, and R-4.2.2.1-d, R-4.2.2.2-b, R-4.2.2.3-a, R-4.2.6-a, R-4.2.6-b, R-4.2.6-c, R-4.3-g, R-4.3-h and
   R-4.3-i. The errors are due whatever the IdP offers (A-19).
 - R-4.2.5-a and R-4.3-f are not judged on an IdP without MFA: the only right answer to their request is an error.
 

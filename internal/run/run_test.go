@@ -185,11 +185,12 @@ func TestWholeRunOfConformingIdP(t *testing.T) {
 		notJudged []string
 	}{
 		"all":      {d: all, scenarios: 20},
-		"no PHR":   {d: noPHR, scenarios: 11, na: []string{"R-4.1-c", "R-4.2.2.1-b", "R-4.2.2.1-c", "R-4.2.2.2-a", "R-4.2.3.1-a", "R-4.2.4-b"}},
+		"no PHR":   {d: noPHR, scenarios: 11, na: []string{"R-3.5-a", "R-3.5-b", "R-3.5-c", "R-4.1-c", "R-4.1-d", "R-4.2.2.1-b", "R-4.2.2.1-c", "R-4.2.2.2-a", "R-4.2.3.1-a", "R-4.2.4-b"}},
 		"only PHR": {d: onlyPH, scenarios: 13, na: []string{"R-4.2.2.1-a", "R-4.2.4-b"}},
 		"no MFA": {scenarios: 5, na: []string{
-			"R-4.1-a", "R-4.1-c", "R-4.2.2.1-a", "R-4.2.2.1-b", "R-4.2.2.1-c", "R-4.2.2.2-a", "R-4.2.3.1-a", "R-4.2.3.2-a",
-			"R-4.2.3.2-b", "R-4.2.3.2-c", "R-4.2.4-a", "R-4.2.4-b", "R-4.2.4.1-a", "R-4.2.4.2-a", "R-4.2.4.4-a", "R-4.3-a", "R-4.3-c", "R-4.3-e",
+			"R-3.1-a", "R-3.2-a", "R-3.2-b", "R-3.2-c", "R-3.2-d", "R-3.4-a", "R-3.5-a", "R-3.5-b", "R-3.5-c",
+			"R-4.1-a", "R-4.1-b", "R-4.1-c", "R-4.1-d", "R-4.2.2.1-a", "R-4.2.2.1-b", "R-4.2.2.1-c", "R-4.2.2.2-a", "R-4.2.3.1-a", "R-4.2.3.2-a",
+			"R-4.2.3.2-b", "R-4.2.3.2-c", "R-4.2.4-a", "R-4.2.4-b", "R-4.2.4.1-a", "R-4.2.4.2-a", "R-4.2.4.3-a", "R-4.2.4.4-a", "R-4.3-a", "R-4.3-c", "R-4.3-e",
 		}, notJudged: []string{"R-4.2.5-a", "R-4.3-f"}},
 	} {
 		t.Run(name, func(t *testing.T) {

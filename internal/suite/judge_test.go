@@ -831,6 +831,26 @@ func TestManualAnswers(t *testing.T) {
 	}
 }
 
+// The declarations decide on the manual checks too, once corrected by what the IdP asserted.
+func TestManualChecksThatDoNotApply(t *testing.T) {
+	a := &Attempt{Scenario: "S-02", Exchanges: []*Exchange{{Request: None, Sent: at(0, 0), Received: at(0, time.Second), Response: assertion(at(0, 0), PHRID), Answers: &Answers{Asked: pw, Completed: pw}}}}
+	for _, tt := range []struct {
+		d                      Declarations
+		attempts               []*Attempt
+		anyMFA, phr, generally Outcome // of R-3.1-a, R-3.5-a and R-4.2.5-b
+	}{
+		{Declarations{General: true, PHR: true}, nil, Manual, Manual, Manual},
+		{Declarations{General: true}, nil, Manual, NotApplicable, Manual},
+		{Declarations{}, nil, NotApplicable, NotApplicable, Manual},
+		{Declarations{}, []*Attempt{a}, Manual, Manual, Manual},
+	} {
+		r := NewReport(Settings{Declarations: tt.d, Tolerance: time.Minute}, "idp", tt.attempts, start)
+		if a, b, c := entryIn(r, "R-3.1-a").Outcome, entryIn(r, "R-3.5-a").Outcome, entryIn(r, "R-4.2.5-b").Outcome; a != tt.anyMFA || b != tt.phr || c != tt.generally {
+			t.Errorf("%+v: %s, %s, %s", tt.d, a, b, c)
+		}
+	}
+}
+
 func TestReportExplainsWhatAScenarioLeftOut(t *testing.T) {
 	o := assertion(at(0, 0), GeneralID)
 	o.IssueInstant = at(0, time.Hour)

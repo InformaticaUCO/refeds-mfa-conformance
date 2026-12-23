@@ -100,10 +100,10 @@ func NewReport(c Settings, idp string, attempts []*Attempt, now time.Time) *Repo
 	for _, e := range Catalogue {
 		er := EntryReport{ID: e.ID, Level: e.Level, Text: e.Text, Verdicts: append([]Verdict{}, byEntry[e.ID]...)}
 		switch {
-		case e.Manual:
-			er.Outcome, er.Answers = Manual, r.manual(e.ID)
 		case !e.Applicable(d) && !failed(er.Verdicts):
 			er.Outcome, er.Verdicts = NotApplicable, []Verdict{}
+		case e.Manual:
+			er.Outcome, er.Answers = Manual, r.manual(e.ID)
 		default:
 			er.Outcome = worst(er.Verdicts)
 			er.Verdicts = append(er.Verdicts, reasons[e.ID]...)

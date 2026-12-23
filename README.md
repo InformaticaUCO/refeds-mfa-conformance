@@ -167,7 +167,7 @@ also what is filtered out.
 | Departs from a recommendation | Failure in a SHOULD or SHOULD NOT |
 | Conforms under the permissive reading of A-1 | General MFA was asserted with the second factor skipped on a remembered device. [A-1](docs/requirements.md#a-1) explains why this is debatable |
 | Not applicable | The declarations rule it out |
-| Manual | An SP cannot see it: check it by other means |
+| Manual | An SP cannot see it: check it by other means. Not applicable if it needs MFA that the declarations say is not offered |
 | Recorded | For information |
 | *Not judged* | No verdict yet, with the reason. It is never a pass |
 
