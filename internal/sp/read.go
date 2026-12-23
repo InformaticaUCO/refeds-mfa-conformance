@@ -26,16 +26,21 @@ const (
 
 	maxAssertions = 10
 	maxKeys       = 5
-	// The library refuses messages over 90 s old. Beyond this difference they are read with the clock of the IdP.
-	maxGap = time.Minute
+
+	// The cost of a signature grows with these, not only with the size.
+	maxNodes      = 10000
+	maxElements   = 5000
+	maxDepth      = 50
+	maxAttributes = 100 // of an element, namespace declarations included
+	maxNamespaces = 500
 )
 
 var errUnsigned = errors.New("no signature")
 
 // Read reads the SAMLResponse received for the request. Assertions, statements and times come only from the element that
-// goxmldsig returned as verified. If the Response itself is not signed, its status cannot be, and Signed says so. ParseXMLResponse returns one assertion, hides the second-level status
-// and refuses some of the faults the suite looks for, so this reads the message first and then asks the library too.
-// docs/library-check.md has the details.
+// goxmldsig returned as verified. If the Response itself is not signed, its status cannot be, and Signed says so.
+// ParseXMLResponse returns one assertion, hides the second-level status and refuses some of the faults the suite looks
+// for, so this reads the message first and then asks the library too. docs/library-check.md has the details.
 func (s *SP) Read(encoded, requestID string, now time.Time) *suite.Observation {
 	o := &suite.Observation{Statements: []suite.Statement{}}
 	if err := s.read(o, encoded, requestID, now); err != nil {
@@ -74,15 +79,21 @@ func (s *SP) read(o *suite.Observation, encoded, requestID string, now time.Time
 		return err
 	}
 	o.Assertions = len(assertions)
+	statusCounts := o.Status != suite.StatusSuccess || len(assertions) == 0
+	if statusCounts && !o.Signed && (first(root, assertionNS, "Issuer") == nil || root.SelectAttrValue("InResponseTo", "") == "") {
+		return errors.New("it is not signed and does not name its issuer and the request it answers, so anyone could have sent it")
+	}
 	if !o.Signed && len(assertions) > 0 { // take the time from what is signed
 		o.IssueInstant = time.Time{}
 		if t := instant(assertions[0].SelectAttrValue("IssueInstant", "")); t != nil {
 			o.IssueInstant = *t
 		}
 	}
+	// The validity is judged with the clock of the IdP, so that a wrong one can be reported instead of refused. It is safe
+	// against replay: the response must answer a request that is still waiting.
 	at := now
-	if gap := o.IssueInstant.Sub(now); gap.Abs() > maxGap && !o.IssueInstant.IsZero() {
-		at = o.IssueInstant // safe against replay: the response must answer a request that is still waiting
+	if !o.IssueInstant.IsZero() {
+		at = o.IssueInstant
 	}
 	readable := true
 	for _, a := range assertions {
@@ -95,23 +106,28 @@ func (s *SP) read(o *suite.Observation, encoded, requestID string, now time.Time
 		}
 		for _, st := range sts {
 			readable = readable && (st.AuthnInstant == "" || st.Instant != nil)
+			if st.Instant != nil && !strings.HasSuffix(st.AuthnInstant, "Z") {
+				o.Notes = append(o.Notes, fmt.Sprintf("AuthnInstant %q is not in UTC with a final Z, as SAML asks; the profile does not mention it", st.AuthnInstant))
+			}
 		}
 		readable = readable && len(sts) > 0
 		o.Statements = append(o.Statements, sts...)
 	}
 
-	if o.Status != suite.StatusSuccess {
+	if statusCounts {
 		if o.Signed {
-			o.Notes = append(o.Notes, "the error status comes from a signed message")
+			o.Notes = append(o.Notes, "the status comes from a signed message")
 		} else {
-			o.Notes = append(o.Notes, "the error status comes from an unsigned message: nothing proves that the IdP sent it")
+			o.Notes = append(o.Notes, "the status comes from an unsigned message: nothing proves that the IdP sent it")
 		}
-		return nil
 	}
-	if len(assertions) == 0 || !readable {
+	if statusCounts || !readable {
 		return nil // the library refuses these, but they are findings of the suite
 	}
-	return s.library(received, o.Signed, requestID, at)
+	if err := s.library(received, o.Signed, requestID, at); err != nil {
+		return fmt.Errorf("the SAML library refuses it: %w", err)
+	}
+	return nil
 }
 
 func parse(raw []byte) (*etree.Element, error) {
@@ -127,25 +143,86 @@ func parse(raw []byte) (*etree.Element, error) {
 	if doc.Root() == nil {
 		return nil, errors.New("malformed XML: no root element")
 	}
+	if err := (&budget{}).spend(doc.Root(), 1); err != nil {
+		return nil, err
+	}
 	return doc.Root(), nil
+}
+
+type budget struct{ nodes, elements, namespaces int }
+
+func (b *budget) spend(el *etree.Element, depth int) error {
+	b.elements++
+	b.nodes += len(el.Child)
+	for _, a := range el.Attr {
+		if a.Space == "xmlns" || a.Space == "" && a.Key == "xmlns" {
+			b.namespaces++
+		}
+	}
+	if len(el.Attr) > maxAttributes || depth > maxDepth || b.elements > maxElements || b.nodes > maxNodes || b.namespaces > maxNamespaces {
+		return errors.New("the message is too complex: too many elements, levels, attributes or namespaces")
+	}
+	for _, c := range el.Child {
+		if c, ok := c.(*etree.Element); ok {
+			if err := b.spend(c, depth+1); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// atMostOne refuses what SAML does not allow to repeat: another reader could take the other one.
+func atMostOne(el *etree.Element, ns string, tags ...string) error {
+	for _, tag := range tags {
+		if n := len(children(el, ns, tag)); n > 1 {
+			return fmt.Errorf("it has %d %s elements", n, tag)
+		}
+	}
+	return nil
+}
+
+// status returns the values of the top-level code and of the second, if there is one.
+func status(r *etree.Element) (top, second string, err error) {
+	sts := children(r, protocolNS, "Status")
+	if len(sts) != 1 {
+		return "", "", fmt.Errorf("the response has %d Status elements", len(sts))
+	}
+	codes := children(sts[0], protocolNS, "StatusCode")
+	if len(codes) != 1 {
+		return "", "", fmt.Errorf("the response has %d top-level StatusCode elements", len(codes))
+	}
+	if err := atMostOne(codes[0], protocolNS, "StatusCode"); err != nil {
+		return "", "", fmt.Errorf("second-level status: %w", err)
+	}
+	codes = append(codes, children(codes[0], protocolNS, "StatusCode")...)
+	for _, c := range codes {
+		if c.SelectAttrValue("Value", "") == "" {
+			return "", "", errors.New("the response has a StatusCode without Value")
+		}
+	}
+	if len(codes) > 1 {
+		second = codes[1].SelectAttrValue("Value", "")
+	}
+	return codes[0].SelectAttrValue("Value", ""), second, nil
 }
 
 func (s *SP) header(o *suite.Observation, r *etree.Element, requestID string) error {
 	if v := r.SelectAttrValue("Version", ""); v != "2.0" {
 		return fmt.Errorf("SAML version %q", v)
 	}
-	codes := children(first(r, protocolNS, "Status"), protocolNS, "StatusCode")
-	if len(codes) != 1 {
-		return errors.New("the response has no single top-level StatusCode")
+	var err error
+	if o.Status, o.SecondStatus, err = status(r); err != nil {
+		return err
 	}
-	o.Status = codes[0].SelectAttrValue("Value", "")
-	if c := first(codes[0], protocolNS, "StatusCode"); c != nil {
-		o.SecondStatus = c.SelectAttrValue("Value", "")
+	if err := atMostOne(r, assertionNS, "Issuer"); err != nil {
+		return err
 	}
 	if t := instant(r.SelectAttrValue("IssueInstant", "")); t != nil {
 		o.IssueInstant = *t
 	}
-	// Absent values are only noted here: the library refuses them in a response with status Success.
+	// Absent values are only noted here: they are refused later in an unsigned status, and the library refuses them with an
+	// assertion.
 	switch v := r.SelectAttrValue("Destination", ""); v {
 	case s.base.AcsURL.String():
 	case "":
@@ -241,6 +318,9 @@ func (s *SP) decrypt(el *etree.Element) (*etree.Element, error) {
 // conditions checks that the assertion is for this SP, this request and this moment. The library drops, without an
 // error, an assertion that fails if another one passes.
 func (s *SP) conditions(a *etree.Element, requestID string, at time.Time) error {
+	if err := atMostOne(a, assertionNS, "Issuer", "Subject", "Conditions"); err != nil {
+		return err
+	}
 	if i := first(a, assertionNS, "Issuer"); i == nil || i.Text() != s.base.IDPMetadata.EntityID {
 		return errors.New("it was not issued by the IdP")
 	}
@@ -299,6 +379,7 @@ func statements(a *etree.Element) (out []suite.Statement) {
 func (s *SP) library(received *etree.Element, signed bool, requestID string, at time.Time) error {
 	sp := s.base
 	sp.Clock = dsig.NewFakeClockAt(at)
+	sp.SignatureVerifier = verifier{s} // the library compares certificates, not keys
 	n := len(assertionElements(received))
 	if signed {
 		n = 1
@@ -348,8 +429,10 @@ func (s *SP) verify(el *etree.Element) (*etree.Element, error) {
 	if el, err = etreeutils.NSDetatch(ns, el); err != nil {
 		return nil, err
 	}
-	if info := el.FindElement("./Signature/KeyInfo"); info != nil && info.FindElement("./X509Data/X509Certificate") == nil {
-		info.Parent().RemoveChild(info) // a bare key; only those of the metadata count
+	// Only the keys of the metadata count, whatever certificate or key the message names.
+	sig := first(el, dsig.Namespace, "Signature")
+	for _, info := range children(sig, dsig.Namespace, "KeyInfo") {
+		sig.RemoveChild(info)
 	}
 	for _, cert := range s.certs {
 		v := dsig.NewDefaultValidationContext(&dsig.MemoryX509CertificateStore{Roots: []*x509.Certificate{cert}})
@@ -360,6 +443,18 @@ func (s *SP) verify(el *etree.Element) (*etree.Element, error) {
 		}
 	}
 	return nil, err
+}
+
+// verifier makes the library check the signatures with verify.
+type verifier struct{ s *SP }
+
+func (v verifier) VerifySignature(_ *dsig.ValidationContext, el *etree.Element) error {
+	_, err := v.s.verify(el)
+	return err
+}
+
+func (v verifier) VerifySignedElement(_ *dsig.ValidationContext, el *etree.Element) (*etree.Element, error) {
+	return v.s.verify(el)
 }
 
 func namespaces(el *etree.Element) (etreeutils.NSContext, error) {

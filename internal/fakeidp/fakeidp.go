@@ -144,6 +144,16 @@ func New(clock *Clock, spEntity, acs string) *IdP {
 // UseAnotherKey signs from now on with a key that is not in the metadata.
 func (p *IdP) UseAnotherKey() { p.key, p.cert = Pair("other") }
 
+// RenewCertificate signs from now on with another certificate of the same key.
+func (p *IdP) RenewCertificate() {
+	c := *p.cert
+	c.SerialNumber = big.NewInt(2)
+	der, err := x509.CreateCertificate(rand.Reader, &c, &c, &p.key.PublicKey, p.key)
+	check(err)
+	p.cert, err = x509.ParseCertificate(der)
+	check(err)
+}
+
 // Metadata of the IdP.
 func (p *IdP) Metadata() []byte {
 	return fmt.Appendf(nil, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="%s"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" errorURL="https://idp.example.org/error"><KeyDescriptor use="signing"><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data><X509Certificate>%s</X509Certificate></X509Data></KeyInfo></KeyDescriptor><SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="%s"/></IDPSSODescriptor></EntityDescriptor>`,

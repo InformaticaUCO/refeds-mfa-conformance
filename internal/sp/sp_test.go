@@ -3,7 +3,9 @@ package sp
 import (
 	"encoding/base64"
 	"encoding/xml"
+	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -204,15 +206,331 @@ func TestTimeComesFromWhatIsSigned(t *testing.T) {
 	}
 }
 
-func TestErrorsWithoutAttributes(t *testing.T) {
-	for _, attr := range []string{"Destination", "InResponseTo"} {
-		s, idp := setup(t, nil)
-		idp.SignResponse = true
-		idp.Decide = func(l *fakeidp.Login) { l.Fail(suite.StatusNoAuthnContext) }
-		idp.Edit = func(r *etree.Element) { r.RemoveAttr(attr) }
-		if o := read(t, s, idp); o.Refusal != "" || o.SecondStatus != suite.StatusNoAuthnContext || len(o.Notes) == 0 {
-			t.Errorf("%s: %+v", attr, o)
+func edit(path string, f func(*etree.Element)) func(*etree.Element) {
+	return func(r *etree.Element) { f(r.FindElement(path)) }
+}
+
+func set(path, attr, v string) func(*etree.Element) {
+	return edit(path, func(e *etree.Element) { e.CreateAttr(attr, v) })
+}
+
+func unset(path, attr string) func(*etree.Element) {
+	return edit(path, func(e *etree.Element) { e.RemoveAttr(attr) })
+}
+
+func text(path, v string) func(*etree.Element) {
+	return edit(path, func(e *etree.Element) { e.SetText(v) })
+}
+
+func remove(path string) func(*etree.Element) {
+	return edit(path, func(e *etree.Element) { e.Parent().RemoveChild(e) })
+}
+
+// twice copies the element after itself, and changes the copy.
+func twice(path string, change func(*etree.Element)) func(*etree.Element) {
+	return edit(path, func(e *etree.Element) {
+		c := e.Copy()
+		change(c)
+		e.Parent().InsertChildAt(e.Index()+1, c)
+	})
+}
+
+func same(*etree.Element) {}
+
+const (
+	notIdentified = "it is not signed and does not name"
+	success       = "success"
+	bare          = "bare" // Success without an assertion
+	failed        = "error"
+)
+
+func answer(kind string) func(*fakeidp.Login) {
+	return func(l *fakeidp.Login) {
+		switch kind {
+		case bare:
+			l.Assert()
+		case failed:
+			l.Fail(suite.StatusNoAuthnContext)
 		}
+	}
+}
+
+// Each fault has its own reason, so that no other check, nor the library, can hide that one is missing.
+func TestRefusals(t *testing.T) {
+	const other = "https://other.example.org"
+	hour := func(d time.Duration) string { return fakeidp.Stamp(time.Now().Add(d)) }
+	for _, tt := range []struct {
+		name   string
+		kind   string
+		signed bool // the Response
+		edit   func(*etree.Element)
+		want   string // empty: not refused
+	}{
+		{"destination", success, true, set(".", "Destination", other), "the Destination of the response is"},
+		{"destination of an error", failed, true, set(".", "Destination", other), "the Destination of the response is"},
+		{"issuer of the Response", success, true, text("./Issuer", other), "the response was issued by"},
+		{"issuer of an error", failed, true, text("./Issuer", other), "the response was issued by"},
+		{"another request", failed, true, set(".", "InResponseTo", "id-other"), "the response answers another request"},
+		{"version", failed, true, set(".", "Version", "1.1"), "SAML version"},
+
+		{"unsigned error, no issuer", failed, false, remove("./Issuer"), notIdentified},
+		{"unsigned error, no request", failed, false, unset(".", "InResponseTo"), notIdentified},
+		{"unsigned error, another issuer", failed, false, text("./Issuer", other), "the response was issued by"},
+		{"unsigned error, another request", failed, false, set(".", "InResponseTo", "id-other"), "the response answers another request"},
+		{"unsigned error", failed, false, same, ""},
+		{"unsigned Success without an assertion, no issuer", bare, false, remove("./Issuer"), notIdentified},
+		{"unsigned Success without an assertion, no request", bare, false, unset(".", "InResponseTo"), notIdentified},
+		{"unsigned Success without an assertion", bare, false, same, ""},
+		{"signed error, no issuer", failed, true, remove("./Issuer"), ""},
+		{"signed error, no request", failed, true, unset(".", "InResponseTo"), ""},
+		{"signed error, no destination", failed, true, unset(".", "Destination"), ""},
+		{"signed assertion, no issuer in the Response", success, false, remove("./Issuer"), ""}, // SAML lets it out
+
+		{"two Status", failed, true, twice("./Status", func(e *etree.Element) { e.FindElement("./StatusCode").CreateAttr("Value", suite.StatusSuccess) }), "2 Status elements"},
+		{"no Status", failed, true, remove("./Status"), "0 Status elements"},
+		{"two StatusCode", failed, true, twice("./Status/StatusCode", same), "StatusCode"},
+		{"StatusCode without Value", failed, true, unset("./Status/StatusCode", "Value"), "without Value"},
+		{"second StatusCode without Value", failed, true, unset("./Status/StatusCode/StatusCode", "Value"), "without Value"},
+		{"two second StatusCode", failed, true, twice("./Status/StatusCode/StatusCode", same), "StatusCode"},
+		{"two Issuer", failed, true, twice("./Issuer", same), "2 Issuer elements"},
+
+		{"issuer of the assertion", success, false, text("./Assertion/Issuer", other), "it was not issued by the IdP"},
+		{"no Conditions", success, false, remove(".//Conditions"), "it has no Conditions"},
+		{"two Conditions", success, false, twice(".//Conditions", same), "2 Conditions elements"},
+		{"two Subject", success, false, twice(".//Subject", same), "2 Subject elements"},
+		{"not valid yet", success, false, set(".//Conditions", "NotBefore", hour(time.Hour)), "it is not valid yet"},
+		{"expired", success, false, set(".//Conditions", "NotOnOrAfter", hour(-time.Hour)), "it has expired"},
+		{"no audience", success, false, remove(".//AudienceRestriction"), "it has no AudienceRestriction"},
+		{"another audience", success, false, text(".//Audience", other), "its audience is not this SP"},
+		{"confirmation for another SP", success, false, set(".//SubjectConfirmationData", "Recipient", other), "no bearer SubjectConfirmation"},
+		{"confirmation for another request", success, false, set(".//SubjectConfirmationData", "InResponseTo", "id-other"), "no bearer SubjectConfirmation"},
+		{"confirmation expired", success, false, set(".//SubjectConfirmationData", "NotOnOrAfter", hour(-time.Hour)), "no bearer SubjectConfirmation"},
+		{"confirmation without a limit", success, false, unset(".//SubjectConfirmationData", "NotOnOrAfter"), "no bearer SubjectConfirmation"},
+		{"confirmation that is not bearer", success, false, set(".//SubjectConfirmation", "Method", "urn:oasis:names:tc:SAML:2.0:cm:sender-vouches"), "no bearer SubjectConfirmation"},
+		{"only the library sees it", success, false, set("./Assertion", "Version", "1.1"), "the SAML library refuses it"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, idp := setup(t, nil)
+			idp.SignResponse, idp.Edit, idp.Decide = tt.signed, tt.edit, answer(tt.kind)
+			o := read(t, s, idp)
+			if tt.want == "" && o.Refusal != "" || !strings.Contains(o.Refusal, tt.want) {
+				t.Errorf("%q, want %q", o.Refusal, tt.want)
+			}
+			if o.Refusal != "" && len(o.Statements) > 0 && !strings.Contains(o.Refusal, "library") {
+				t.Errorf("statements of a refused response: %+v", o.Statements)
+			}
+		})
+	}
+}
+
+// The allowance of SAML for clocks, on both ends of the validity.
+func TestValidityLimits(t *testing.T) {
+	const skew = 180 * time.Second
+	for _, tt := range []struct {
+		path, attr string
+		at         time.Duration // from the IssueInstant
+		ok         bool
+	}{
+		{".//Conditions", "NotBefore", skew, true},
+		{".//Conditions", "NotBefore", skew + time.Second, false},
+		{".//Conditions", "NotOnOrAfter", -skew + time.Second, true},
+		{".//Conditions", "NotOnOrAfter", -skew, false},
+		{".//SubjectConfirmationData", "NotOnOrAfter", -skew + time.Second, true},
+		{".//SubjectConfirmationData", "NotOnOrAfter", -skew, false},
+	} {
+		s, idp := setup(t, nil)
+		idp.Edit = func(r *etree.Element) {
+			issued, err := time.Parse(time.RFC3339, r.FindElement("./Assertion").SelectAttrValue("IssueInstant", ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			set(tt.path, tt.attr, fakeidp.Stamp(issued.Add(tt.at)))(r)
+		}
+		if o := read(t, s, idp); (o.Refusal == "") != tt.ok || strings.Contains(o.Refusal, "library") {
+			t.Errorf("%s %s %v: %q", tt.path, tt.attr, tt.at, o.Refusal)
+		}
+	}
+}
+
+// The validity is that of the clock of the IdP: the gap with ours is a finding, not a fault.
+func TestAnyClock(t *testing.T) {
+	for _, gap := range []time.Duration{-24 * time.Hour, -100 * time.Second, -59 * time.Second, 59 * time.Second, 200 * time.Second, 24 * time.Hour} {
+		s, idp := setup(t, nil)
+		idp.Offset = gap
+		if o := read(t, s, idp); o.Refusal != "" || len(o.Statements) != 1 {
+			t.Errorf("%v: %q", gap, o.Refusal)
+		}
+	}
+}
+
+func TestNotes(t *testing.T) {
+	for name, tt := range map[string]struct {
+		kind   string
+		signed bool
+		edit   func(*etree.Element)
+		want   string
+	}{
+		"no destination":    {failed, true, unset(".", "Destination"), "no Destination"},
+		"no request":        {failed, true, unset(".", "InResponseTo"), "no InResponseTo"},
+		"signed error":      {failed, true, same, "comes from a signed message"},
+		"unsigned error":    {failed, false, same, "comes from an unsigned message"},
+		"unsigned Success":  {bare, false, same, "comes from an unsigned message"},
+		"no AuthnStatement": {success, false, remove(".//AuthnStatement"), "no AuthnStatement"},
+		"offset":            {success, false, set(".//AuthnStatement", "AuthnInstant", "2026-01-02T03:04:05+01:00"), "not in UTC"},
+		"no time zone":      {success, false, set(".//AuthnStatement", "AuthnInstant", "2026-01-02T03:04:05"), "not in UTC"},
+		"nothing to say":    {success, true, same, ""},
+	} {
+		s, idp := setup(t, nil)
+		idp.SignResponse, idp.Edit, idp.Decide = tt.signed, tt.edit, answer(tt.kind)
+		o := read(t, s, idp)
+		if notes := strings.Join(o.Notes, "; "); o.Refusal != "" || !strings.Contains(notes, tt.want) || tt.want == "" && notes != "" {
+			t.Errorf("%s: %q %q", name, o.Refusal, notes)
+		}
+	}
+}
+
+func TestLimits(t *testing.T) {
+	wide := func(n int) func(*etree.Element) {
+		return func(r *etree.Element) {
+			for range n {
+				r.CreateElement("x")
+			}
+		}
+	}
+	deep := func(n int) func(*etree.Element) {
+		return func(r *etree.Element) {
+			for range n {
+				r = r.CreateElement("x")
+			}
+		}
+	}
+	attrs := func(prefix string, n int) func(*etree.Element) {
+		return func(r *etree.Element) {
+			for i := range n {
+				r.CreateAttr(fmt.Sprintf("%s%d", prefix, i), "urn:x")
+			}
+		}
+	}
+	for name, tt := range map[string]struct {
+		edit func(*etree.Element)
+		ok   bool
+	}{
+		"a large message":        {func(r *etree.Element) { wide(1000)(r); deep(20)(r); attrs("xmlns:p", 40)(r) }, true},
+		"elements":               {wide(6000), false},
+		"depth":                  {deep(100), false},
+		"attributes":             {attrs("p", 200), false},
+		"namespace declarations": {attrs("xmlns:p", 200), false},
+		"comments": {func(r *etree.Element) {
+			for range 11000 {
+				r.CreateComment("")
+			}
+		}, false},
+	} {
+		s, idp := setup(t, nil)
+		idp.Tamper = func(m string) string {
+			d := etree.NewDocument()
+			if err := d.ReadFromString(m); err != nil {
+				t.Fatal(err)
+			}
+			tt.edit(d.Root())
+			m, _ = d.WriteToString()
+			return m
+		}
+		idp.Decide = answer(failed)
+		o := read(t, s, idp)
+		if (o.Refusal == "") != tt.ok || !tt.ok && !strings.Contains(o.Refusal, "too complex") {
+			t.Errorf("%s: %q", name, o.Refusal)
+		}
+	}
+}
+
+// The largest messages the ACS takes must not cost seconds, whatever they are made of.
+func TestCostIsBounded(t *testing.T) {
+	repeat := func(n int, f func(int) string) string {
+		var b strings.Builder
+		for i := range n {
+			b.WriteString(f(i))
+		}
+		return b.String()
+	}
+	ns := func(n int) string { return repeat(n, func(i int) string { return fmt.Sprintf(` xmlns:p%d="u"`, i) }) }
+	open := `<samlp:Response xmlns:samlp="` + protocolNS + `" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Version="2.0" ID="r"`
+	sig := `<ds:Signature><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/><ds:Reference URI="#r"/></ds:SignedInfo><ds:SignatureValue/></ds:Signature>`
+	end := `</samlp:Response>`
+	for name, tt := range map[string]struct{ msg, want string }{
+		"namespaces": {open + ns(90000) + ">" + sig + end, "too complex"},
+		"attributes": {open + repeat(90000, func(i int) string { return fmt.Sprintf(` p%d="u"`, i) }) + ">" + sig + end, "too complex"},
+		"depth":      {open + ">" + sig + strings.Repeat("<x>", 200000) + strings.Repeat("</x>", 200000) + end, "maximum depth"},
+		"elements":   {open + ">" + sig + strings.Repeat("<x/>", 370000) + end, "too complex"},
+		"all at the limit": {open + ns(90) + ">" + sig + strings.Repeat("<x"+ns(99)+">", 4) + strings.Repeat("<x>", 40) + strings.Repeat("<x a='b'/>", 4900) +
+			strings.Repeat("</x>", 44) + strings.Repeat("a", 1<<20) + end, "signature"},
+		"signatures": {open + ">" + strings.Repeat(sig, 900) + end, "signature"},
+	} {
+		s, _ := setup(t, nil)
+		begin := time.Now()
+		o := s.Read(base64.StdEncoding.EncodeToString([]byte(tt.msg)), "id", begin)
+		d := time.Since(begin)
+		t.Logf("%s: %v", name, d)
+		if d > 3*time.Second || !strings.Contains(o.Refusal, tt.want) {
+			t.Errorf("%s: %v %.80q", name, d, o.Refusal)
+		}
+	}
+}
+
+// What counts is the key of the metadata, not the certificate around it.
+func TestRenewedCertificate(t *testing.T) {
+	for _, signResponse := range []bool{false, true} {
+		for _, encrypt := range []bool{false, true} {
+			s, idp := setup(t, nil)
+			idp.SignResponse = signResponse
+			if encrypt {
+				idp.Encrypt = s.base.Certificate
+			}
+			idp.RenewCertificate()
+			if o := read(t, s, idp); o.Refusal != "" || len(o.Statements) != 1 {
+				t.Errorf("Response signed %v, encrypted %v: %q", signResponse, encrypt, o.Refusal)
+			}
+		}
+	}
+}
+
+func TestSignatureReference(t *testing.T) {
+	for name, tamper := range map[string]func(string) string{
+		"empty":      func(s string) string { return regexp.MustCompile(`URI="#[^"]*"`).ReplaceAllString(s, `URI=""`) },
+		"another ID": func(s string) string { return regexp.MustCompile(`URI="#[^"]*"`).ReplaceAllString(s, `URI="#other"`) },
+		"two": func(s string) string {
+			return regexp.MustCompile(`(<ds:Reference .*</ds:Reference>)`).ReplaceAllString(s, "$1$1")
+		},
+		"two signature": func(s string) string {
+			return regexp.MustCompile(`(<ds:Signature .*</ds:Signature>)`).ReplaceAllString(s, "$1$1")
+		},
+	} {
+		s, idp := setup(t, nil)
+		idp.Tamper = tamper
+		if o := read(t, s, idp); !strings.Contains(o.Refusal, "does not reference exactly the element") {
+			t.Errorf("%s: %q", name, o.Refusal)
+		}
+	}
+}
+
+// An assertion added next to those the signature covers.
+func TestAssertionCount(t *testing.T) {
+	s, _ := setup(t, nil)
+	el := func(n int) *etree.Element {
+		r := etree.NewElement("Response")
+		for range n {
+			r.CreateElement("Assertion").CreateAttr("xmlns", assertionNS)
+		}
+		return r
+	}
+	if _, err := s.assertions(el(2), el(1), true); err == nil || !strings.Contains(err.Error(), "does not cover all") {
+		t.Errorf("%v", err)
+	}
+	if _, err := s.assertions(el(maxAssertions), el(maxAssertions), true); err != nil {
+		t.Errorf("%d assertions: %v", maxAssertions, err)
+	}
+	if _, err := s.assertions(el(maxAssertions+1), el(maxAssertions+1), true); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Errorf("%v", err)
 	}
 }
 
