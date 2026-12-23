@@ -18,16 +18,17 @@ type Attempt struct {
 
 // Report of a run.
 type Report struct {
-	Generated    time.Time        `json:"generated"`
-	Disclaimer   string           `json:"disclaimer"`
-	IdP          string           `json:"idp"`
-	Declarations Declarations     `json:"declarations"`
-	Tolerance    string           `json:"clock_tolerance"`
-	HasNotMet    bool             `json:"has_not_met"`
-	Summary      map[Outcome]int  `json:"summary"`
-	Warnings     []string         `json:"warnings"`
-	Entries      []EntryReport    `json:"entries"`
-	Scenarios    []ScenarioReport `json:"scenarios"`
+	Generated    time.Time            `json:"generated"`
+	Disclaimer   string               `json:"disclaimer"`
+	IdP          string               `json:"idp"`
+	Declarations Declarations         `json:"declarations"`
+	Tolerance    string               `json:"clock_tolerance"`
+	HasNotMet    bool                 `json:"has_not_met"`
+	Summary      map[Outcome]int      `json:"summary"`
+	Declared     map[DeclaredKind]int `json:"declared_by_operator"` // the manual checks that are asked
+	Warnings     []string             `json:"warnings"`
+	Entries      []EntryReport        `json:"entries"`
+	Scenarios    []ScenarioReport     `json:"scenarios"`
 }
 
 // EntryReport is the outcome of an entry over all the scenarios.
@@ -37,7 +38,9 @@ type EntryReport struct {
 	Text     string    `json:"text"`
 	Outcome  Outcome   `json:"outcome"`
 	Verdicts []Verdict `json:"verdicts"`
-	Answers  []string  `json:"answers,omitempty"` // of the tester, for a manual check
+	Answers  []string  `json:"answers,omitempty"`  // of the tester, for a manual check
+	Question string    `json:"question,omitempty"` // of a manual check, where yes means met
+	Declared *Declared `json:"declared_by_operator,omitempty"`
 }
 
 // ScenarioReport is a scenario with its evidence.
@@ -52,12 +55,13 @@ type ScenarioReport struct {
 	LeftOut   []string    `json:"left_out_not_met,omitempty"` // entries not met in the last attempt, which no longer counts
 	Exchanges []*Exchange `json:"exchanges,omitempty"`
 	Stale     bool        `json:"-"` // it was attempted, but the last attempt does not count with the current settings
+	against   []string    // manual entries that it shows not to be so
 }
 
 // precedence of the outcomes when several scenarios settle the same entry.
 var precedence = []Outcome{NotMet, Departs, Met, Recorded}
 
-// NewReport judges the last attempt of each scenario.
+// NewReport judges the last attempt of each scenario. Declare adds the manual checks.
 func NewReport(c Settings, idp string, attempts []*Attempt, now time.Time) *Report {
 	r := &Report{
 		Generated: now.UTC(), Disclaimer: Disclaimer, IdP: idp, Declarations: c.Declarations, Tolerance: c.Tolerance.String(),
@@ -80,7 +84,7 @@ func NewReport(c Settings, idp string, attempts []*Attempt, now time.Time) *Repo
 				xs = last.Exchanges
 			}
 			res := s.Judge(c, xs)
-			sr.Verdicts, sr.NotJudged, sr.Notes, sr.Exchanges = append(sr.Verdicts, res.Verdicts...), res.Pending, res.Notes, xs
+			sr.Verdicts, sr.NotJudged, sr.Notes, sr.Exchanges, sr.against = append(sr.Verdicts, res.Verdicts...), res.Pending, res.Notes, xs, res.against
 		}
 		for _, v := range sr.Verdicts {
 			byEntry[v.Entry] = append(byEntry[v.Entry], v)
@@ -113,6 +117,7 @@ func NewReport(c Settings, idp string, attempts []*Attempt, now time.Time) *Repo
 		r.Entries = append(r.Entries, er)
 	}
 	r.HasNotMet = r.Summary[NotMet] > 0
+	r.Declare(nil)
 	return r
 }
 

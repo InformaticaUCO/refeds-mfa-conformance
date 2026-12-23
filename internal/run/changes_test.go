@@ -78,6 +78,7 @@ func TestEveryChangeIsAnnounced(t *testing.T) {
 			t.Error("the restart itself is not announced")
 		}
 	})
+	announces("manual check", 1, func() { must(rs.Declare("", "R-3.1-a", yes(""))) })
 	announces("reset", 1, func() { must(r.Reset()) })
 	announces("another report", 1, func() {
 		_, err := rs.New()

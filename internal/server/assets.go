@@ -63,6 +63,11 @@ var viewFuncs = template.FuncMap{
 	"status":       func(o suite.Outcome) statusText { return statuses[o] },
 	"statuses":     func() []suite.Outcome { return severity },
 	"uncited":      uncited,
+	"linked":       linked,
+	"kind":         kindName,
+	"replies":      repliesOffered,
+	"maxNote":      func() int { return suite.MaxNote },
+	"declaredIcon": func() template.HTML { return declaredIcon },
 	"themeScript":  func() template.JS { return template.JS(themeJS) },  //nolint:gosec // our own file, verbatim to match its hash
 	"reportScript": func() template.JS { return template.JS(reportJS) }, //nolint:gosec // the same
 	"liveScript":   func() template.JS { return template.JS(liveJS) },   //nolint:gosec // the same
@@ -81,6 +86,9 @@ var icons = map[suite.Outcome]template.HTML{
 	suite.NotApplicable: svg(`<path d="M3 8h10"/>`),
 	suite.Manual:        svg(`<rect x="2.5" y="2.5" width="11" height="11" rx="1"/>`),
 }
+
+// declaredIcon is a person: somebody says it, nothing shows it.
+var declaredIcon = svg(`<circle cx="8" cy="5" r="2.7"/><path d="M2.8 13.8c.3-3 2.4-4.3 5.2-4.3s4.9 1.3 5.2 4.3"/>`)
 
 // exact escapes s for a <pre>, with the carriage returns that an HTML parser would drop.
 func exact(s string) template.HTML {

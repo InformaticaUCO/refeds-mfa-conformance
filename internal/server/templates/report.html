@@ -23,7 +23,7 @@
 <li><a data-tab href="#summary">Summary</a></li>
 <li><a data-tab href="#requirements">Requirements <small>{{len .Requirements}}</small></a></li>
 <li><a data-tab href="#scenarios">Scenarios <small>{{len .Scenarios}}</small></a></li>
-<li><a data-tab href="#manual">Manual checks <small>{{len .Manual.Entries}}</small></a></li>
+<li><a data-tab href="#manual">Manual checks <small>{{with .Checks}}{{if .Asked}}{{.Answered}} of {{.Asked}}{{else}}0{{end}}{{end}}</small></a></li>
 <li><a data-tab href="#settings">Settings</a></li>
 </ul>
 </nav>
@@ -33,10 +33,20 @@
 <h2>{{icon .Headline.Tone}}<span>{{.Headline.Title}}</span></h2>
 </div>
 {{range .Warnings}}<p class="bad">{{.}}</p>
-{{end}}{{if .Counts}}<ul class="statuses" aria-label="Requirements by status">
+{{end}}{{with .Checks}}{{if or .No .Contradicted}}<section class="attention" aria-labelledby="attention">
+<h2 id="attention">{{declaredIcon}}Declared by the operator: needs attention</h2>
+<ul>{{range .No}}<li><a href="#{{.ID}}">{{.Wrong}}</a> <code class="id">{{.ID}}</code> {{template "declared" .}}
+<p class="note">{{.Declared.Note}}</p></li>
+{{end}}{{range .Contradicted}}<li>{{template "against" .}} <a href="#{{.ID}}">{{.ID}}</a> {{template "declared" .}}</li>
+{{end}}</ul>
+{{with .Follows}}<p class="hint">It follows: {{range $i, $c := .}}{{if $i}}; {{end}}<a href="#{{.ID}}">{{.Wrong}}</a>{{end}}.</p>
+{{end}}</section>
+{{end}}{{end}}{{if .Counts}}<ul class="statuses" aria-label="Requirements by status">
 {{range .Counts}}<li><a class="count {{slug .Outcome}}" {{if eq .Outcome "manual"}}href="#manual"{{else}}href="#requirements" data-pick="{{slug .Outcome}}"{{end}}>{{icon .Outcome}}{{(status .Outcome).Name}} <b>{{len .Entries}}</b></a> <span>{{(status .Outcome).Meaning}}</span></li>
 {{end}}</ul>
-{{end}}{{with .Unsigned}}<p>{{if eq . 1}}1 result rests{{else}}{{.}} results rest{{end}} on an <b class="flag">unsigned message</b>: nothing proves that the IdP sent it.</p>
+{{end}}{{with .Checks}}{{if .Asked}}<p class="declared-counts">Manual checks, declared by the operator: {{range .Counts}}<a class="o said-{{.Kind}}" href="#manual">{{declaredIcon}}{{kind .Kind}} {{.N}}</a> {{end}}</p>
+{{end}}{{with .Departs}}<p>Recommendations not followed, as declared: {{range $i, $c := .}}{{if $i}}; {{end}}<a href="#{{.ID}}">{{.Wrong}}</a>{{end}}.</p>
+{{end}}{{end}}{{with .Unsigned}}<p>{{if eq . 1}}1 result rests{{else}}{{.}} results rest{{end}} on an <b class="flag">unsigned message</b>: nothing proves that the IdP sent it.</p>
 {{end}}{{with .Findings}}
 <h2>Problems <small>{{len .}}</small></h2>
 <ol class="rows problems">
@@ -88,12 +98,13 @@
 
 <section data-panel id="manual" aria-label="Manual checks">
 <h2>Manual checks</h2>
-{{with .Manual}}<p class="meaning">{{(status .Outcome).Meaning}}</p>
+{{with .Checks}}{{if .Groups}}<p class="meaning">The suite cannot see these. The answers are what the operator declares: they are not checked, and they change no result. Only “The profile says” is from the profile. The steps, examples and advice are ours.</p>
+{{range .Groups}}<h3 class="group">{{.Title}}</h3>
+<p class="meaning">{{with .Intro}}{{linked .}} {{end}}Ask {{.Who}}.</p>
 <ol class="rows checklist">
-{{range .Entries}}<li class="row" id="{{.ID}}">{{if .Answers}}<details data-key="{{.ID}}"><summary>{{template "check" .}}</summary>
-<div class="body"><ul class="answers">{{range .Answers}}<li>{{uncited .}}</li>{{end}}</ul></div></details>{{else}}<div class="plain">{{template "check" .}}</div>{{end}}</li>
-{{end}}</ol>
-{{end}}</section>
+{{range .Checks}}{{template "check" .}}{{end}}</ol>
+{{end}}{{else}}<p>None applies: the IdP offers no MFA, according to the settings.</p>
+{{end}}{{end}}</section>
 
 <section data-panel id="settings" aria-label="Settings">
 <h2>Settings</h2>
@@ -156,7 +167,45 @@
 
 {{define "words"}}{{with .Problem}}<a href="#{{.ID}}">{{.Title}}</a>{{else}}{{.Text}}{{end}}{{if .Unsigned}} {{template "unsigned"}}{{end}}{{end}}
 
-{{define "check"}}<span class="text">{{.Text}}</span> <span class="level">{{.Level}}</span> <code class="id">{{.ID}}</code> {{template "outcome" .Outcome}}{{end}}
+{{define "declared"}}<span class="o said-{{.Kind}}">{{declaredIcon}}{{.Badge}}</span>{{end}}
+
+{{define "against"}}The scenarios show otherwise: {{.Against}} ({{template "scenes" .Declared.ContradictedBy}}).{{end}}
+
+{{define "check"}}<li class="row check" id="{{.ID}}">
+<details data-key="{{.ID}}"><summary><span class="text">{{if .Derived}}{{.Says}}{{else}}{{.Question}}{{end}}{{if .Declared}}{{if .Declared.ContradictedBy}} <strong class="flag">the scenarios show otherwise</strong>{{end}}{{end}}</span> <span class="level">{{.Level}}</span> <code class="id">{{.ID}}</code> {{template "declared" .}}</summary>
+<div class="body">
+{{if .Derived}}<p>Not asked: it is “yes” if all of these are and no scenario shows otherwise, and “no” if {{.NoIf}}.</p>
+<ul class="inputs">{{range .Inputs}}<li><a href="#{{.Entry}}">{{.Entry}}</a> {{.Label}}{{if .Doubt}} <strong class="flag">the scenarios show otherwise</strong>{{end}}</li>
+{{end}}</ul>
+{{if .Elsewhere}}<p>The failure in R-3.4-a may be in a way in that is not taken for phishing-resistant, so check those that are.</p>
+{{end}}{{else}}{{with .Declared}}{{if .ContradictedBy}}<p class="box warn">{{template "against" $}}</p>
+{{end}}<div class="statement"><p><b>Declared by the operator: {{if eq .Reply "unknown"}}not known{{else}}{{.Reply}}{{end}}</b> <small>{{template "time" .At}}</small></p>
+{{with .Note}}<p class="note">{{.}}</p>
+{{end}}</div>
+{{end}}<dl>
+<dt>The profile says</dt><dd>{{.Profile}}</dd>
+<dt>How to check</dt><dd><ol>{{range .Steps}}<li>{{linked .}}</li>{{end}}</ol></dd>
+<dt>Example of “yes”</dt><dd>{{.Yes}}</dd>
+<dt>Example of “no”</dt><dd>{{.No}}</dd>
+{{with .Advice}}<dt>Our advice</dt><dd>{{.}}</dd>
+{{end}}<dt>What the suite sees</dt><dd>{{linked .Seen}}{{with .Answers}}
+<details class="seen" data-key="{{$.ID}}/seen"><summary>In this report ({{len .}})</summary><ul class="answers">{{range .}}<li>{{linked (uncited .)}}</li>{{end}}</ul></details>{{end}}</dd>
+</dl>
+{{if .Report}}{{if .Declared}}<details class="change" data-key="{{.ID}}/change"><summary>Change the answer</summary>
+{{template "answer-form" .}}</details>{{else}}{{template "answer-form" .}}{{end}}
+{{end}}{{end}}</div></details>
+</li>
+{{end}}
+
+{{define "answer-form"}}<form class="answer" method="post" action="/checks/{{.ID}}" autocomplete="off">
+<input type="hidden" name="report" value="{{.Report}}">
+<fieldset><legend>Your answer</legend>{{range replies}}<label><input type="radio" name="answer" value="{{.Value}}" required{{if $.Said .Value}} checked{{end}}> {{.Name}}</label>
+{{end}}</fieldset>
+<label for="note-{{.ID}}">Note, required with “no”</label>
+<textarea id="note-{{.ID}}" name="note" rows="3" maxlength="{{maxNote}}" aria-describedby="warning-{{.ID}}"{{if .Said "no"}} required{{end}}>{{with .Declared}}{{.Note}}{{end}}</textarea>
+<p class="hint" id="warning-{{.ID}}">Do not write names of people, or details that you would not share with the report.</p>
+<button class="primary">Save the answer</button>{{if .Declared}} <button name="clear" value="1" formnovalidate>Clear it</button>{{end}}
+</form>{{end}}
 
 {{define "scenario"}}<li class="row" id="{{.ID}}" data-outcomes="{{slug .Tone}}">
 <details data-key="{{.ID}}"><summary><code class="id">{{.ID}}</code> <span class="text">{{.Title}}</span> <span class="o {{slug .Tone}}">{{icon .Tone}}{{(status .Tone).Name}}{{with .Result}}: {{.}}{{end}}</span></summary>

@@ -3,6 +3,7 @@
 <h1>{{.Title}}</h1>
 <p>{{.Text}}</p>
 {{if .Scenario}}<p>Leave this browser open if the scenario has another exchange. The questions are in the page of <a href="/scenarios/{{.Scenario}}">{{.Scenario}}</a>, in the browser where you follow the run.</p>
+{{else if .Check}}<p><a href="/report#{{.Check}}">Back to {{.Check}}</a></p>
 {{else}}<p><a href="/">Home</a></p>{{end}}
 </main>
 </body>

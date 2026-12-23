@@ -58,8 +58,8 @@
   let again = false;
   let held = false;
 
-  function dirty() {
-    return all("main form:not(.tools) :is(input:not([type=hidden]), textarea)").some((el) =>
+  function dirty(forms = "form:not(.tools)") {
+    return all(`main ${forms} :is(input:not([type=hidden]), textarea)`).some((el) =>
       ["checkbox", "radio"].includes(el.type) ? el.checked !== el.defaultChecked : el.value !== el.defaultValue);
   }
 
@@ -183,10 +183,15 @@
     const { name, value, checked, form } = e.target;
     const other = { completed: checked && "asked", asked: !checked && "completed" }[name]; // what was completed was asked for
     if (other) for (const el of all(`[name=${other}]`, form)) if (el.value === value) el.checked = checked;
+    if (name === "answer") form.elements.note.required = value === "no";
     if (held && !dirty()) refresh();
   });
   document.addEventListener("submit", (e) => {
     if (e.defaultPrevented) return;
+    if (dirty(`form.answer:not([action="${e.target.getAttribute("action")}"])`) && !confirm("Another answer is not saved yet, and it will be lost. Go on?")) {
+      e.preventDefault();
+      return;
+    }
     leaving = true;
     setTimeout(() => { leaving = false; }, 10_000); // if the browser stayed here after all
   });

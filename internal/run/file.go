@@ -17,8 +17,9 @@ import (
 	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
 )
 
-// version of the format of the files. Version 1 can be read too. A suite never touches those of another version.
-const version = 2
+// version of the format of the files. Earlier ones can be read too. A suite never touches those of a later one, and before version 3
+// it would drop the manual checks.
+const version = 3
 
 const extension = ".json"
 
@@ -38,6 +39,8 @@ type savedFile struct {
 	Source       string             `json:"idp_metadata,omitempty"` // address of the metadata, if it came from one
 	Metadata     string             `json:"idp_metadata_xml"`
 	Attempts     []*suite.Attempt   `json:"attempts"`
+
+	Checks map[string]suite.CheckAnswer `json:"manual_checks,omitempty"`
 }
 
 func readFile(path string) (*savedFile, error) {
@@ -51,7 +54,7 @@ func readFile(path string) (*savedFile, error) {
 	if err := json.Unmarshal(b, &v); err != nil {
 		return nil, fmt.Errorf("the file is damaged: %w", err)
 	}
-	if v.Version != 1 && v.Version != version {
+	if v.Version < 1 || v.Version > version {
 		return nil, fmt.Errorf("the file has version %d of the format, and this suite reads up to version %d", v.Version, version)
 	}
 	f := &savedFile{}
@@ -70,6 +73,11 @@ func readFile(path string) (*savedFile, error) {
 				s := &x.Response.Statements[i]
 				s.Instant = sp.Instant(s.AuthnInstant) // not in the JSON, and the rules on times need it
 			}
+		}
+	}
+	for id, a := range f.Checks {
+		if err := a.Check(); err != nil || suite.Question(id) == "" {
+			return nil, fmt.Errorf("the file is damaged: manual check %q is not valid", id)
 		}
 	}
 	return f, nil

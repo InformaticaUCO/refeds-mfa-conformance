@@ -11,7 +11,7 @@ Do not open a public issue. Use
 and include the commit, the steps to reproduce it and its impact.
 
 Remove personal data, keys and real SAML messages first: the reports of the suite, and the files in
-`runs/`, hold what the IdP says about the test users.
+`runs/`, hold what the IdP says about the test users and the notes of the operator.
 
 ## Scope
 

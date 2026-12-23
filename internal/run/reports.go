@@ -96,7 +96,7 @@ func (rs *Reports) Configure(s Setup, open string) (closed string, err error) {
 		// Another Run instead of a change in this one, so that whoever holds it never sees a mixture.
 		old.close()
 		r = rs.saved(old.id, old.created, s)
-		if err := r.replaceAll(old.attempts); err != nil {
+		if err := r.replaceAll(old.content); err != nil {
 			old.reopen()
 			return "", err
 		}
@@ -121,6 +121,23 @@ func (rs *Reports) With(exchange string, f func(*Run) error) error {
 			return err
 		}
 		if err := f(r); !errors.Is(err, ErrClosed) {
+			return err
+		}
+	}
+}
+
+// Declare answers a manual check of the open report, which has to be still that one if it is named, and again if the configuration
+// changes meanwhile.
+func (rs *Reports) Declare(report, entry string, a *suite.CheckAnswer) error {
+	for {
+		r, open := rs.Current()
+		if report != "" && r.id != report {
+			return fmt.Errorf("this answer is for the report %s: %w", report, ErrClosed)
+		}
+		if !open {
+			return fmt.Errorf("no report is open: %w", ErrState)
+		}
+		if err := r.Declare(entry, a); !errors.Is(err, ErrClosed) {
 			return err
 		}
 	}
@@ -190,7 +207,7 @@ func (rs *Reports) Continue(id string) (*Run, error) {
 		return nil, fmt.Errorf("the report %s cannot continue: %w: %w", id, err, ErrState)
 	}
 	r := rs.saved(id, f.Created, setup)
-	r.attempts = f.Attempts
+	r.content = content{f.Attempts, f.Checks}
 	rs.change(r)
 	return r, nil
 }
@@ -304,11 +321,11 @@ func (rs *Reports) fresh() (*Run, error) {
 func (rs *Reports) saved(id string, created time.Time, s Setup) *Run {
 	r := s.run(rs.now)
 	r.id, r.created = id, created
-	r.save = func(attempts []*suite.Attempt) error {
+	r.save = func(c content) error {
 		return writeFile(rs.path(id), &savedFile{
 			Version: version, Created: created, Updated: r.now(), IdP: r.idp, SP: s.SP.EntityID(), ACS: s.SP.ACS(),
 			Declarations: s.Settings.Declarations, Tolerance: s.Settings.Tolerance.String(),
-			SignRequests: s.SP.SignRequests(), Source: s.Source, Metadata: string(s.SP.IdPMetadata()), Attempts: attempts,
+			SignRequests: s.SP.SignRequests(), Source: s.Source, Metadata: string(s.SP.IdPMetadata()), Attempts: c.attempts, Checks: c.checks,
 		})
 	}
 	return r

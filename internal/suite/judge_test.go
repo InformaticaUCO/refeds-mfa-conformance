@@ -830,7 +830,7 @@ func TestManualChecksThatDoNotApply(t *testing.T) {
 	}{
 		{Declarations{General: true, PHR: true}, nil, Manual, Manual, Manual},
 		{Declarations{General: true}, nil, Manual, NotApplicable, Manual},
-		{Declarations{}, nil, NotApplicable, NotApplicable, Manual},
+		{Declarations{}, nil, NotApplicable, NotApplicable, NotApplicable},
 		{Declarations{}, []*Attempt{a}, Manual, Manual, Manual},
 	} {
 		r := NewReport(Settings{Declarations: tt.d, Tolerance: time.Minute}, "idp", tt.attempts, start)

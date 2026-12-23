@@ -222,7 +222,7 @@ func TestManualChecksThatDoNotApply(t *testing.T) {
 			t.Errorf("%s is not among the requirements", id)
 		}
 	}
-	if page := rendered(t, r); !strings.Contains(page, `Manual checks <small>11</small>`) || !strings.Contains(page, `Requirements <small>33</small>`) {
+	if page := rendered(t, r); !strings.Contains(page, `Manual checks <small>0 of 10</small>`) || !strings.Contains(page, `Requirements <small>33</small>`) {
 		t.Error("the tabs have other counts")
 	}
 }
@@ -554,13 +554,13 @@ func TestReportWithoutJS(t *testing.T) {
 func TestTabs(t *testing.T) {
 	page := rendered(t, badReport())
 	var tabs, panels []string
-	for _, m := range regexp.MustCompile(`<a data-tab href="#([a-z]+)">([^<]+)(?: <small>(\d+)</small>)?</a>`).FindAllStringSubmatch(page, -1) {
+	for _, m := range regexp.MustCompile(`<a data-tab href="#([a-z]+)">([^<]+)(?: <small>([^<]+)</small>)?</a>`).FindAllStringSubmatch(page, -1) {
 		tabs = append(tabs, strings.TrimSpace(m[1]+" "+m[3]))
 	}
 	for _, m := range regexp.MustCompile(`<section data-panel id="([a-z]+)"`).FindAllStringSubmatch(page, -1) {
 		panels = append(panels, m[1])
 	}
-	if !slices.Equal(tabs, []string{"summary", "requirements 29", "scenarios 21", "manual 15", "settings"}) {
+	if !slices.Equal(tabs, []string{"summary", "requirements 29", "scenarios 21", "manual 0 of 13", "settings"}) {
 		t.Errorf("%q", tabs)
 	}
 	if !slices.Equal(panels, []string{"summary", "requirements", "scenarios", "manual", "settings"}) {
