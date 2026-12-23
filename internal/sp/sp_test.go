@@ -192,6 +192,18 @@ func TestOneBadAssertion(t *testing.T) {
 	}
 }
 
+// The IssueInstant of an unsigned Response proves nothing: that of the signed assertion is used.
+func TestTimeComesFromWhatIsSigned(t *testing.T) {
+	s, idp := setup(t, nil)
+	idp.Tamper = func(m string) string {
+		i := strings.Index(m, `IssueInstant="`) + len(`IssueInstant="`)
+		return m[:i] + "2001-01-01T00:00:00Z" + m[i+20:]
+	}
+	if o := read(t, s, idp); len(o.Statements) != 1 && o.Refusal == "" || o.IssueInstant.Year() == 2001 {
+		t.Errorf("%+v", o)
+	}
+}
+
 func TestErrorsWithoutAttributes(t *testing.T) {
 	for _, attr := range []string{"Destination", "InResponseTo"} {
 		s, idp := setup(t, nil)

@@ -141,6 +141,9 @@ func New(clock *Clock, spEntity, acs string) *IdP {
 	return &IdP{Clock: clock, SPEntity: spEntity, ACS: acs, key: theKey, cert: theCert}
 }
 
+// UseAnotherKey signs from now on with a key that is not in the metadata.
+func (p *IdP) UseAnotherKey() { p.key, p.cert = Pair("other") }
+
 // Metadata of the IdP.
 func (p *IdP) Metadata() []byte {
 	return fmt.Appendf(nil, `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="%s"><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" errorURL="https://idp.example.org/error"><KeyDescriptor use="signing"><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data><X509Certificate>%s</X509Certificate></X509Data></KeyInfo></KeyDescriptor><SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="%s"/></IDPSSODescriptor></EntityDescriptor>`,
@@ -182,9 +185,9 @@ func (p *IdP) authenticate(l *Login, do []suite.Factor, pause time.Duration) {
 	if !l.Force {
 		now = slices.Clone(p.session.done)
 	}
-	ask := func(f suite.Factor) bool {
+	ask := func(f suite.Factor) {
 		if slices.Contains(now, f) || slices.Contains(p.Skip, f) {
-			return slices.Contains(now, f)
+			return
 		}
 		if len(l.Completed) > 0 {
 			p.Clock.Advance(pause)
@@ -192,7 +195,7 @@ func (p *IdP) authenticate(l *Login, do []suite.Factor, pause time.Duration) {
 		p.Clock.Advance(time.Second)
 		l.Asked = append(l.Asked, f)
 		if !slices.Contains(do, f) {
-			return false
+			return
 		}
 		l.Completed = append(l.Completed, f)
 		now = append(now, f)
@@ -200,11 +203,10 @@ func (p *IdP) authenticate(l *Login, do []suite.Factor, pause time.Duration) {
 			p.session.first = p.now()
 		}
 		p.session.done = append(p.session.done, f)
-		return true
 	}
 
 	ask(suite.Password)
-	wantGeneral, wantPHR := l.Has(suite.GeneralID) && !(p.NoGeneral && p.NoPHR), l.Has(suite.PHRID) && !p.NoPHR
+	wantGeneral, wantPHR := l.Has(suite.GeneralID) && (!p.NoGeneral || !p.NoPHR), l.Has(suite.PHRID) && !p.NoPHR
 	switch {
 	case wantPHR && !wantGeneral:
 		ask(suite.PHRFactor)

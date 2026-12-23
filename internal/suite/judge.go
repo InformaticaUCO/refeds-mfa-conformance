@@ -97,11 +97,10 @@ func (x *exchange) unready() string {
 	return ""
 }
 
-func (x *exchange) asked(f Factor) bool     { return slices.Contains(x.Answers.Asked, f) }
-func (x *exchange) completed(f Factor) bool { return slices.Contains(x.Answers.Completed, f) }
-func (x *exchange) askedNothing() bool      { return len(x.Answers.Asked) == 0 }
-func (x *exchange) isError() bool           { return x.Response != nil && x.Response.Status != StatusSuccess }
-func (x *exchange) isSuccess() bool         { return x.Response != nil && x.Response.Status == StatusSuccess }
+func (x *exchange) asked(f Factor) bool { return slices.Contains(x.Answers.Asked, f) }
+func (x *exchange) askedNothing() bool  { return len(x.Answers.Asked) == 0 }
+func (x *exchange) isError() bool       { return x.Response != nil && x.Response.Status != StatusSuccess }
+func (x *exchange) isSuccess() bool     { return x.Response != nil && x.Response.Status == StatusSuccess }
 
 func (x *exchange) refs() (refs []string) {
 	if x.Response == nil {

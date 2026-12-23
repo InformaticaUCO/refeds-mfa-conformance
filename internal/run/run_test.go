@@ -119,11 +119,11 @@ func outcomes(s suite.ScenarioReport) map[string]suite.Outcome {
 	return out
 }
 
-// nth applies f only to exchange n (from 1).
-func nth(n int, f func(*fakeidp.Login)) func(*fakeidp.Login) {
+// second applies f only to the second exchange.
+func second(f func(*fakeidp.Login)) func(*fakeidp.Login) {
 	i := 0
 	return func(l *fakeidp.Login) {
-		if i++; i == n {
+		if i++; i == 2 {
 			f(l)
 		}
 	}
@@ -269,7 +269,7 @@ var breaches = []breach{
 	{name: "error with another code", scenario: "S-04", decide: fail(authnFailed), fails: codes, rules: []string{"C-5", "C-6"}},
 	{name: "error without a second code", scenario: "S-06", decide: fail(""), fails: codes, rules: []string{"C-5", "C-6"}},
 	{name: "error with another code, both requested", scenario: "S-07", decide: fail(authnFailed), fails: codes, rules: []string{"C-5"}},
-	{name: "error with another code, step-up", scenario: "S-13", decide: nth(2, fail(authnFailed)), fails: codes, rules: []string{"C-5"}},
+	{name: "error with another code, step-up", scenario: "S-13", decide: second(fail(authnFailed)), fails: codes, rules: []string{"C-5"}},
 	{name: "vague error, value not of the profile", scenario: "S-21", decide: fail(""), fails: []string{"R-4.2.6-c"}, rules: []string{"C-6"}, also: map[string]suite.Outcome{"R-4.2.6-a": suite.Met}},
 
 	// Answer rules
@@ -294,16 +294,16 @@ var breaches = []breach{
 	{name: "identifier without the second factor, both requested", scenario: "S-07", decide: assert(p), fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}, rules: []string{"S-07"}},
 	{name: "time before the exchange, PHR", scenario: "S-08", decide: later(-time.Hour), fails: times, rules: []string{"S-08"}},
 	{name: "time of the second factor", scenario: "S-09", decide: later(0), fails: times, rules: []string{"S-09"}},
-	{name: "time of the step-up", scenario: "S-10", decide: nth(2, later(0)), fails: times, rules: []string{"S-10"}},
-	{name: "step-up not asked for, identifier asserted", scenario: "S-10", idp: skip(suite.SecondFactor), decide: nth(2, assert(g)), fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}, rules: []string{"X-3", "S-10"}},
+	{name: "time of the step-up", scenario: "S-10", decide: second(later(0)), fails: times, rules: []string{"S-10"}},
+	{name: "step-up not asked for, identifier asserted", scenario: "S-10", idp: skip(suite.SecondFactor), decide: second(assert(g)), fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}, rules: []string{"X-3", "S-10"}},
 	{name: "step-up to PHR not attempted, error", scenario: "S-11", idp: skip(suite.PHRFactor), fails: []string{"R-4.2.3.1-a"}, rules: []string{"S-11"}},
-	{name: "step-up to PHR not attempted, false identifier", scenario: "S-12", idp: skip(suite.PHRFactor), decide: nth(2, assert(p)), fails: []string{"R-4.2.3.1-a", "R-4.2.2.2-b"}, rules: []string{"S-12", "X-5"}},
+	{name: "step-up to PHR not attempted, false identifier", scenario: "S-12", idp: skip(suite.PHRFactor), decide: second(assert(p)), fails: []string{"R-4.2.3.1-a", "R-4.2.2.2-b"}, rules: []string{"S-12", "X-5"}},
 	{name: "step-up to PHR not attempted, S-13", scenario: "S-13", idp: skip(suite.PHRFactor), fails: []string{"R-4.2.3.1-a"}, rules: []string{"S-13"}, also: map[string]suite.Outcome{"R-4.2.2.2-b": suite.Met}},
-	{name: "reuse advances the time", scenario: "S-14", decide: nth(2, later(0)), fails: with(times, "R-4.2.3.2-c", "R-4.2.4.4-a"), rules: []string{"S-14"}},
-	{name: "reuse asserts another value", scenario: "S-14", decide: nth(2, assert(single)), fails: []string{"R-4.2.3.2-b", "R-4.2.2.1-a"}, rules: []string{"S-14"}},
-	{name: "reuse of a PHR session asserts PHR", scenario: "S-15", decide: nth(2, assert(p)), fails: []string{"R-4.2.3.2-b", "R-4.2.2.1-b"}, rules: []string{"S-15"}},
-	{name: "reuse of a PHR session advances the time", scenario: "S-15", decide: nth(2, later(0)), fails: with(times, "R-4.2.3.2-c"), rules: []string{"S-15"}},
-	{name: "PHR reuse advances the time", scenario: "S-16", decide: nth(2, later(0)), fails: with(times, "R-4.2.4.4-a"), rules: []string{"S-16"}},
+	{name: "reuse advances the time", scenario: "S-14", decide: second(later(0)), fails: with(times, "R-4.2.3.2-c", "R-4.2.4.4-a"), rules: []string{"S-14"}},
+	{name: "reuse asserts another value", scenario: "S-14", decide: second(assert(single)), fails: []string{"R-4.2.3.2-b", "R-4.2.2.1-a"}, rules: []string{"S-14"}},
+	{name: "reuse of a PHR session asserts PHR", scenario: "S-15", decide: second(assert(p)), fails: []string{"R-4.2.3.2-b", "R-4.2.2.1-b"}, rules: []string{"S-15"}},
+	{name: "reuse of a PHR session advances the time", scenario: "S-15", decide: second(later(0)), fails: with(times, "R-4.2.3.2-c"), rules: []string{"S-15"}},
+	{name: "PHR reuse advances the time", scenario: "S-16", decide: second(later(0)), fails: with(times, "R-4.2.4.4-a"), rules: []string{"S-16"}},
 	{name: "ForceAuthn ignored", scenario: "S-17", decide: nil, idp: nil, who: tester{answer: func(i int, a *suite.Answers) {
 		if i == 1 {
 			a.Asked, a.Completed = []suite.Factor{}, nil
@@ -314,8 +314,8 @@ var breaches = []breach{
 			a.Asked, a.Completed = []suite.Factor{}, nil
 		}
 	}}, fails: []string{"R-4.2.5-a", "R-4.3-f"}, rules: []string{"S-17"}},
-	{name: "remembered device sets the time", scenario: "S-18", idp: remember, decide: nth(2, later(0)), fails: []string{"R-4.2.4-a", "R-4.2.4-b"}, rules: []string{"S-18"}, also: map[string]suite.Outcome{"R-4.2.2.1-a": suite.Permissive, "R-4.2.2.3-a": suite.Permissive}},
-	{name: "remembered device, another value", scenario: "S-18", idp: remember, decide: nth(2, assert(single)), fails: []string{"R-4.2.2.1-d"}, rules: []string{"S-18"}},
+	{name: "remembered device sets the time", scenario: "S-18", idp: remember, decide: second(later(0)), fails: []string{"R-4.2.4-a", "R-4.2.4-b"}, rules: []string{"S-18"}, also: map[string]suite.Outcome{"R-4.2.2.1-a": suite.Permissive, "R-4.2.2.3-a": suite.Permissive}},
+	{name: "remembered device, another value", scenario: "S-18", idp: remember, decide: second(assert(single)), fails: []string{"R-4.2.2.1-d"}, rules: []string{"S-18"}},
 	{name: "remembered device replaces the PHR factor", scenario: "S-19", idp: skip(suite.PHRFactor), decide: assert(p), fails: []string{"R-4.2.2.2-b", "R-4.2.2.3-a"}, rules: []string{"X-5", "S-19"}},
 	{name: "fail open", scenario: "S-20", idp: skip(suite.SecondFactor), decide: assert(g), fails: []string{"R-4.2.2.1-d", "R-4.2.2.3-a"}, rules: []string{"X-3", "S-20"}},
 	{name: "assertion for a value it does not support", scenario: "S-21", decide: assert(single), fails: []string{"R-4.2.6-a"}, rules: []string{"S-21"}},
@@ -397,18 +397,18 @@ func TestAllowed(t *testing.T) {
 		note           string
 	}{
 		{name: "error over a single-factor session (A-8)", scenario: "S-10", idp: skip(suite.SecondFactor), want: map[string]suite.Outcome{"R-4.2.2.1-d": suite.Met}},
-		{name: "step-up with all the factors (A-3)", scenario: "S-10", decide: nth(2, func(l *fakeidp.Login) {
+		{name: "step-up with all the factors (A-3)", scenario: "S-10", decide: second(func(l *fakeidp.Login) {
 			l.Asked = []suite.Factor{suite.Password, suite.SecondFactor}
 			l.Completed = l.Asked
 			later(0)(l)
 		}), want: map[string]suite.Outcome{"R-4.2.4-a": suite.Recorded, "R-4.2.4.2-a": suite.Recorded}},
 		{name: "new time after a forced authentication (A-3)", scenario: "S-17", want: map[string]suite.Outcome{"R-4.2.5-a": suite.Met}, note: "is new"},
 		{name: "earlier time after a forced authentication (A-3)", scenario: "S-17", idp: func(p *fakeidp.IdP) { p.KeepTimeForced = true }, want: map[string]suite.Outcome{"R-4.2.5-a": suite.Met}, note: "is the earlier one"},
-		{name: "remembered device not accepted (A-1)", scenario: "S-18", idp: remember, decide: nth(2, fail(suite.StatusNoAuthnContext)), want: map[string]suite.Outcome{"R-4.2.2.1-d": suite.Met}, absent: []string{"R-4.2.4-b"}},
-		{name: "time from an earlier session (A-27)", scenario: "S-18", idp: remember, decide: nth(2, later(-24*time.Hour)), want: map[string]suite.Outcome{"R-4.2.4-b": suite.Recorded}},
+		{name: "remembered device not accepted (A-1)", scenario: "S-18", idp: remember, decide: second(fail(suite.StatusNoAuthnContext)), want: map[string]suite.Outcome{"R-4.2.2.1-d": suite.Met}, absent: []string{"R-4.2.4-b"}},
+		{name: "time from an earlier session (A-27)", scenario: "S-18", idp: remember, decide: second(later(-24 * time.Hour)), want: map[string]suite.Outcome{"R-4.2.4-b": suite.Recorded}},
 		{name: "second factor asked for on a remembered device", scenario: "S-18", want: map[string]suite.Outcome{"R-4.2.2.1-a": suite.Met}, absent: []string{"R-4.2.4-b", "R-4.2.2.3-a"}},
 		{name: "remembered device, error for PHR", scenario: "S-19", idp: skip(suite.PHRFactor), want: map[string]suite.Outcome{"R-4.2.2.2-b": suite.Met, "R-4.2.2.3-a": suite.Met}},
-		{name: "session not reused", scenario: "S-14", decide: nth(2, func(l *fakeidp.Login) { l.Asked = []suite.Factor{suite.Password}; l.Completed = l.Asked; later(0)(l) }), want: map[string]suite.Outcome{"R-4.2.3.2-a": suite.Recorded}, absent: []string{"R-4.2.3.2-b", "R-4.2.3.2-c", "R-4.2.4.4-a"}},
+		{name: "session not reused", scenario: "S-14", decide: second(func(l *fakeidp.Login) { l.Asked = []suite.Factor{suite.Password}; l.Completed = l.Asked; later(0)(l) }), want: map[string]suite.Outcome{"R-4.2.3.2-a": suite.Recorded}, absent: []string{"R-4.2.3.2-b", "R-4.2.3.2-c", "R-4.2.4.4-a"}},
 		{name: "any value without a requested strength (A-12)", scenario: "S-02", decide: assert("urn:example:other"), want: map[string]suite.Outcome{"R-4.2.2.3-a": suite.Met}},
 	} {
 		t.Run(tt.scenario+" "+tt.name, func(t *testing.T) {
@@ -441,6 +441,62 @@ func TestAllowed(t *testing.T) {
 	}
 }
 
+// wrap rearranges the message: signed is the genuine assertion, and evil a copy without a signature, with another ID and
+// the Phishing-Resistant identifier.
+func wrap(f func(signed, evil string) string) func(*fakeidp.IdP) {
+	return func(idp *fakeidp.IdP) {
+		idp.Tamper = func(s string) string {
+			i, k := strings.Index(s, "<saml:Assertion"), strings.Index(s, "</samlp:Response>")
+			signed := s[i:k]
+			a, b := strings.Index(signed, "<ds:Signature"), strings.Index(signed, "</ds:Signature>")+len("</ds:Signature>")
+			evil := signed[:a] + signed[b:]
+			evil = strings.Replace(evil, ` ID="a`, ` ID="evil`, 1)
+			evil = strings.Replace(evil, g, p, 1)
+			return s[:i] + f(signed, evil) + s[k:]
+		}
+	}
+}
+
+// A signed response captured in one exchange is of no use in another.
+func TestReplayInAnotherExchange(t *testing.T) {
+	r, idp := setup(t, all)
+	idp.SignResponse = true
+	var ids, urls []string
+	for range 2 {
+		a, err := r.Start("S-03")
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := r.Begin(a.Exchanges[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, urls = append(ids, a.Exchanges[0].ID), append(urls, req.Redirect)
+	}
+	_, msg, _ := idp.SignIn(urls[0], []suite.Factor{suite.Password, suite.SecondFactor}, 0)
+	for _, id := range ids {
+		if _, err := r.Receive(id, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, _, _ := r.Exchange(ids[0])
+	replayed, _, _ := r.Exchange(ids[1])
+	if first.Response.Refusal != "" || !strings.Contains(replayed.Response.Refusal, "another request") || len(replayed.Response.Statements) > 0 {
+		t.Errorf("%q, %q", first.Response.Refusal, replayed.Response.Refusal)
+	}
+}
+
+func TestReportSaysIfTheErrorIsSigned(t *testing.T) {
+	for signed, want := range map[bool]string{true: "from a signed message", false: "from an unsigned message"} {
+		r, idp := setup(t, all)
+		idp.SignResponse = signed
+		s := drive(t, r, idp, "S-04", tester{})
+		if !strings.Contains(strings.Join(s.Notes, " "), want) || s.Exchanges[0].Response.Signed != signed {
+			t.Errorf("signed %v: %q", signed, s.Notes)
+		}
+	}
+}
+
 func TestNotJudged(t *testing.T) {
 	set := func(path, attr, v string) func(*etree.Element) {
 		return func(r *etree.Element) { r.FindElement(path).CreateAttr(attr, v) }
@@ -470,6 +526,21 @@ func TestNotJudged(t *testing.T) {
 		{name: "document type", idp: func(p *fakeidp.IdP) {
 			p.Tamper = func(s string) string { return `<!DOCTYPE r [<!ENTITY x SYSTEM "file:///etc/passwd">]>` + s }
 		}, why: "document type"},
+		{name: "unsigned assertion before the signed one", idp: wrap(func(signed, evil string) string { return evil + signed }), why: "neither the response nor the assertion is signed"},
+		{name: "unsigned assertion after the signed one", idp: wrap(func(signed, evil string) string { return signed + evil }), why: "neither the response nor the assertion is signed"},
+		{name: "signed assertion inside an unsigned one", idp: wrap(func(signed, evil string) string {
+			return strings.Replace(evil, "<saml:Subject>", "<saml:Advice>"+signed+"</saml:Advice><saml:Subject>", 1)
+		}), why: "neither the response nor the assertion is signed"},
+		{name: "signed assertion inside one that borrows its signature", idp: wrap(func(signed, evil string) string {
+			sig := signed[strings.Index(signed, "<ds:Signature"):strings.Index(signed, "</ds:Signature>")] + "</ds:Signature>"
+			return strings.Replace(evil, "<saml:Subject>", sig+"<saml:Advice>"+signed+"</saml:Advice><saml:Subject>", 1)
+		}), why: "signature of the assertion"},
+		{name: "signed with a key not in the metadata", idp: func(p *fakeidp.IdP) { p.UseAnotherKey() }, why: "signature of the assertion"},
+		{name: "response signed with a key not in the metadata", idp: func(p *fakeidp.IdP) { p.UseAnotherKey(); p.SignResponse = true }, why: "signature of the Response"},
+		{name: "assertion for another request in a new response", idp: func(p *fakeidp.IdP) {
+			p.Edit = set(".//SubjectConfirmationData", "InResponseTo", "id-other")
+		}, why: "for this SP and this request"},
+		{name: "another destination", idp: func(p *fakeidp.IdP) { p.Edit = set(".", "Destination", "https://other.example.org/acs") }, why: "Destination"},
 		{name: "not XML", idp: func(p *fakeidp.IdP) { p.Tamper = func(string) string { return "hello" } }, why: "malformed XML"},
 		{name: "Q-1 not answered", who: tester{answer: func(_ int, a *suite.Answers) { a.Asked = nil }}, why: "Q-1 not answered"},
 		{name: "only the password", who: tester{do: [][]suite.Factor{{suite.Password}}}, why: "not what the scenario needs", verdicts: true},

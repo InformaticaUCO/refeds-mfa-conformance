@@ -1,0 +1,30 @@
+version: "2"
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - revive
+    - unconvert
+    - unparam
+  settings:
+    gosec:
+      excludes:
+        - G125 # the exchange IDs in URLs are made by the suite
+        - G710 # redirects go to the IdP of the metadata or to our own pages
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: unused-parameter
+        - name: indent-error-flow
+        - name: context-as-argument
+  exclusions:
+    rules:
+      - path: _test\.go|internal/fakeidp/
+        linters: [gosec, noctx, errcheck]
+formatters:
+  enable:
+    - gofmt

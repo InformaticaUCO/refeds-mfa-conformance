@@ -22,7 +22,7 @@ const (
 	protocolNS  = "urn:oasis:names:tc:SAML:2.0:protocol"
 	assertionNS = "urn:oasis:names:tc:SAML:2.0:assertion"
 	xmlencNS    = "http://www.w3.org/2001/04/xmlenc#"
-	bearer      = "urn:oasis:names:tc:SAML:2.0:cm:bearer"
+	bearer      = "urn:oasis:names:tc:SAML:2.0:cm:bearer" //nolint:gosec // not a credential
 
 	maxAssertions = 10
 	maxKeys       = 5
@@ -32,8 +32,8 @@ const (
 
 var errUnsigned = errors.New("no signature")
 
-// Read reads the SAMLResponse received for the request. What it reports comes only from what a valid signature
-// covers, except the status of an unsigned error. ParseXMLResponse returns one assertion, hides the second-level status
+// Read reads the SAMLResponse received for the request. Assertions, statements and times come only from the element that
+// goxmldsig returned as verified. If the Response itself is not signed, its status cannot be, and Signed says so. ParseXMLResponse returns one assertion, hides the second-level status
 // and refuses some of the faults the suite looks for, so this reads the message first and then asks the library too.
 // docs/library-check.md has the details.
 func (s *SP) Read(encoded, requestID string, now time.Time) *suite.Observation {
@@ -69,16 +69,21 @@ func (s *SP) read(o *suite.Observation, encoded, requestID string, now time.Time
 	if err := s.header(o, root, requestID); err != nil {
 		return err
 	}
-	at := now
-	if gap := o.IssueInstant.Sub(now); gap.Abs() > maxGap && !o.IssueInstant.IsZero() {
-		at = o.IssueInstant // safe against replay: the response must answer a request that is still waiting
-	}
-
 	assertions, err := s.assertions(received, root, o.Signed)
 	if err != nil {
 		return err
 	}
 	o.Assertions = len(assertions)
+	if !o.Signed && len(assertions) > 0 { // take the time from what is signed
+		o.IssueInstant = time.Time{}
+		if t := instant(assertions[0].SelectAttrValue("IssueInstant", "")); t != nil {
+			o.IssueInstant = *t
+		}
+	}
+	at := now
+	if gap := o.IssueInstant.Sub(now); gap.Abs() > maxGap && !o.IssueInstant.IsZero() {
+		at = o.IssueInstant // safe against replay: the response must answer a request that is still waiting
+	}
 	readable := true
 	for _, a := range assertions {
 		if err := s.conditions(a, requestID, at); err != nil {
@@ -96,8 +101,10 @@ func (s *SP) read(o *suite.Observation, encoded, requestID string, now time.Time
 	}
 
 	if o.Status != suite.StatusSuccess {
-		if !o.Signed {
-			o.Notes = append(o.Notes, "the error is not signed")
+		if o.Signed {
+			o.Notes = append(o.Notes, "the error status comes from a signed message")
+		} else {
+			o.Notes = append(o.Notes, "the error status comes from an unsigned message: nothing proves that the IdP sent it")
 		}
 		return nil
 	}
