@@ -1,0 +1,268 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/crewjam/saml/samlsp"
+
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/fakeidp"
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/run"
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/sp"
+	"github.com/InformaticaUCO/refeds-mfa-conformance/internal/suite"
+)
+
+type client struct {
+	t    *testing.T
+	base string
+	http *http.Client
+	idp  *fakeidp.IdP
+}
+
+func setup(t *testing.T) *client {
+	t.Helper()
+	var h http.Handler
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
+	t.Cleanup(srv.Close)
+	base, _ := url.Parse(srv.URL)
+	acs := base.JoinPath("saml", "acs")
+	clock := fakeidp.NewClock(time.Now())
+	idp := fakeidp.New(clock, "sp", acs.String())
+	md, err := samlsp.ParseMetadata(idp.Metadata())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, cert := fakeidp.Pair("sp")
+	s, err := sp.New(sp.Options{EntityID: "sp", ACS: *acs, Key: key, Certificate: cert, IdP: md})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := suite.Declarations{General: true, PHR: true, RememberDevice: true, UserG: true, UserP: true, UserPGeneral: true}
+	r := run.New(suite.Settings{Declarations: d, Tolerance: time.Minute}, s, fakeidp.EntityID, clock.Now)
+	h = New(r, s, base, base.Host)
+	return &client{t: t, base: srv.URL, idp: idp, http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
+func (c *client) do(method, target, contentType, body string, header ...string) (int, string, http.Header) {
+	c.t.Helper()
+	if strings.HasPrefix(target, "/") {
+		target = c.base + target
+	}
+	req, err := http.NewRequestWithContext(c.t.Context(), method, target, strings.NewReader(body))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	for i := 0; i < len(header); i += 2 {
+		if header[i] == "Host" {
+			req.Host = header[i+1]
+		}
+		req.Header.Set(header[i], header[i+1])
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return resp.StatusCode, string(b), resp.Header
+}
+
+func (c *client) json(method, path string, in, out any) int {
+	c.t.Helper()
+	b, _ := json.Marshal(in)
+	code, body, _ := c.do(method, path, "application/json", string(b))
+	if out != nil {
+		if err := json.NewDecoder(bytes.NewBufferString(body)).Decode(out); err != nil {
+			c.t.Fatalf("%s %s: %v: %s", method, path, err, body)
+		}
+	}
+	return code
+}
+
+func (c *client) post(path string, form url.Values, header ...string) (int, string, http.Header) {
+	c.t.Helper()
+	return c.do(http.MethodPost, path, "application/x-www-form-urlencoded", form.Encode(), header...)
+}
+
+type attempt struct {
+	Exchanges []exchangeView `json:"exchanges"`
+}
+
+// signIn opens the start URL as the browser would, and posts the response.
+func (c *client) signIn(idp *fakeidp.IdP, x exchangeView) *fakeidp.Login {
+	c.t.Helper()
+	code, body, h := c.do(http.MethodGet, x.StartURL, "", "")
+	if code != http.StatusFound {
+		c.t.Fatalf("start: %d %s", code, body)
+	}
+	login, msg, relay := idp.SignIn(h.Get("Location"), x.Complete, time.Duration(x.Pause)*time.Second)
+	code, body, _ = c.post("/saml/acs", url.Values{"SAMLResponse": {msg}, "RelayState": {relay}}, "Origin", "https://idp.example.org", "Sec-Fetch-Site", "cross-site")
+	if code != http.StatusOK {
+		c.t.Fatalf("ACS: %d %s", code, body)
+	}
+	return login
+}
+
+// A whole run by the API alone, as another project would drive it.
+func TestAutomation(t *testing.T) {
+	c := setup(t)
+	var list []scenarioView
+	c.json(http.MethodGet, "/api/scenarios", nil, &list)
+	if len(list) != len(suite.Scenarios) {
+		t.Fatalf("%d scenarios", len(list))
+	}
+	for _, s := range list {
+		if s.Exchanges == 0 {
+			continue
+		}
+		idp := fakeidp.New(c.idp.Clock, "sp", c.base+"/saml/acs")
+		idp.Remembered = s.ID == "S-18" || s.ID == "S-19"
+		var a attempt
+		if code := c.json(http.MethodPost, "/api/scenarios/"+s.ID+"/attempts", nil, &a); code != http.StatusCreated {
+			t.Fatalf("%s: %d", s.ID, code)
+		}
+		for i, x := range a.Exchanges {
+			if i > 0 {
+				var st struct {
+					NotBefore time.Time `json:"not_before"`
+				}
+				c.json(http.MethodGet, "/api/exchanges/"+x.ID, nil, &st)
+				if d := st.NotBefore.Sub(idp.Clock.Now()); d > 0 {
+					if code, _, _ := c.do(http.MethodGet, x.StartURL, "", ""); code != http.StatusTooEarly {
+						t.Errorf("%s: too early gives %d", s.ID, code)
+					}
+					idp.Clock.Advance(d)
+				}
+			}
+			login := c.signIn(idp, x)
+			ans := suite.Answers{Asked: append([]suite.Factor{}, login.Asked...), Completed: login.Completed}
+			if code := c.json(http.MethodPost, "/api/exchanges/"+x.ID+"/answers", ans, nil); code != http.StatusNoContent {
+				t.Fatalf("%s: answers %d", s.ID, code)
+			}
+		}
+	}
+	var rep suite.Report
+	c.json(http.MethodGet, "/api/report", nil, &rep)
+	if rep.HasNotMet || rep.Summary[suite.NotJudged] > 0 || rep.Summary[suite.Met] < 24 || rep.Summary[suite.Permissive] != 2 {
+		t.Errorf("%+v", rep.Summary)
+	}
+}
+
+func TestPages(t *testing.T) {
+	c := setup(t)
+	code, body, h := c.do(http.MethodGet, "/", "", "")
+	if code != http.StatusOK || !strings.Contains(body, "S-21") || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") {
+		t.Fatalf("%d %s", code, body)
+	}
+	if code, _, h := c.post("/scenarios/S-03/attempts", nil); code != http.StatusSeeOther || h.Get("Location") != "/scenarios/S-03" {
+		t.Fatalf("start: %d", code)
+	}
+	_, body, _ = c.do(http.MethodGet, "/scenarios/S-03", "", "")
+	i := strings.Index(body, c.base+"/start/")
+	if i < 0 {
+		t.Fatal(body)
+	}
+	start := body[i : i+len(c.base+"/start/")+32]
+	id := start[len(start)-32:]
+	c.idp.Edit = nil
+	c.signIn(c.idp, exchangeView{StartURL: start, Complete: []suite.Factor{suite.Password, suite.SecondFactor}})
+	_, body, _ = c.do(http.MethodGet, "/scenarios/S-03", "", "")
+	if !strings.Contains(body, "Q-1") || strings.Contains(body, "Q-2") {
+		t.Error("with a response, only Q-1 is asked")
+	}
+	form := url.Values{"scenario": {"S-03"}, "asked": {"password", "second-factor"}, "completed": {"password", "second-factor"}}
+	if code, body, _ := c.post("/exchanges/"+id+"/answers", form, "Origin", c.base); code != http.StatusSeeOther {
+		t.Fatalf("answers: %d %s", code, body)
+	}
+	_, body, _ = c.do(http.MethodGet, "/scenarios/S-03", "", "")
+	if !strings.Contains(body, "R-4.2.2.1-a</td><td><span class=\"o met\">met") {
+		t.Error(body)
+	}
+	_, body, _ = c.do(http.MethodGet, "/scenarios/S-09", "", "")
+	if !strings.Contains(body, "wait 2m10s") {
+		t.Error("the wait is not shown")
+	}
+}
+
+func TestQ2(t *testing.T) {
+	c := setup(t)
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/S-04/attempts", nil, &a)
+	c.do(http.MethodGet, a.Exchanges[0].StartURL, "", "")
+	_, body, _ := c.do(http.MethodGet, "/scenarios/S-04", "", "")
+	if !strings.Contains(body, "Q-2") {
+		t.Error("Q-2 not asked")
+	}
+	c.post("/exchanges/"+a.Exchanges[0].ID+"/answers", url.Values{"scenario": {"S-04"}, "asked": {"password"}, "completed": {"password"}, "q2": {"stranded"}})
+	var rep suite.Report
+	c.json(http.MethodGet, "/api/report", nil, &rep)
+	if !rep.HasNotMet {
+		t.Error("a stranded user is a breach")
+	}
+}
+
+// What the IdP sends is shown, never run.
+func TestUntrustedContentIsEscaped(t *testing.T) {
+	c := setup(t)
+	const evil = `&lt;script&gt;alert(1)&lt;/script&gt;`
+	c.idp.Decide = func(l *fakeidp.Login) { l.Assert(evil) }
+	var a attempt
+	c.json(http.MethodPost, "/api/scenarios/S-03/attempts", nil, &a)
+	c.signIn(c.idp, a.Exchanges[0])
+	c.json(http.MethodPost, "/api/exchanges/"+a.Exchanges[0].ID+"/answers", suite.Answers{Asked: []suite.Factor{suite.Password, suite.SecondFactor}, Completed: []suite.Factor{suite.Password, suite.SecondFactor}}, nil)
+	for _, p := range []string{"/report", "/scenarios/S-03", "/"} {
+		_, body, _ := c.do(http.MethodGet, p, "", "")
+		if strings.Contains(body, "<script") {
+			t.Errorf("%s runs what the IdP sent", p)
+		}
+		if p == "/report" && !strings.Contains(body, "alert(1)") {
+			t.Error("the evidence is missing")
+		}
+	}
+}
+
+func TestRefusals(t *testing.T) {
+	c := setup(t)
+	big := url.Values{"SAMLResponse": {strings.Repeat("A", maxResponse+1)}, "RelayState": {"x"}}
+	if code, _, _ := c.post("/saml/acs", big); code != http.StatusRequestEntityTooLarge {
+		t.Errorf("huge response: %d", code)
+	}
+	if code, _, _ := c.post("/saml/acs", url.Values{"RelayState": {"x"}}); code != http.StatusNotFound {
+		t.Errorf("unknown RelayState: %d", code)
+	}
+	if code, _, _ := c.post("/scenarios/S-03/attempts", nil, "Origin", "https://evil.example.org", "Sec-Fetch-Site", "cross-site"); code != http.StatusForbidden {
+		t.Errorf("cross-site request: %d", code)
+	}
+	if code, _, _ := c.do(http.MethodGet, "/api/report", "", "", "Host", "evil.example.org"); code != http.StatusMisdirectedRequest {
+		t.Errorf("DNS rebinding: %d", code)
+	}
+	if code := c.json(http.MethodPost, "/api/scenarios/S-01/attempts", nil, nil); code != http.StatusConflict {
+		t.Errorf("S-01: %d", code)
+	}
+	if code := c.json(http.MethodPost, "/api/exchanges/none/answers", map[string]any{"asked": []string{}, "still_trying": true}, nil); code != http.StatusNotFound {
+		t.Errorf("unknown exchange: %d", code)
+	}
+	if code := c.json(http.MethodPost, "/api/exchanges/none/answers", map[string]any{"wrong": 1}, nil); code != http.StatusBadRequest {
+		t.Errorf("unknown field: %d", code)
+	}
+}
+
+func TestMetadata(t *testing.T) {
+	c := setup(t)
+	if code, body, _ := c.do(http.MethodGet, "/saml/metadata", "", ""); code != http.StatusOK || !strings.Contains(body, c.base+"/saml/acs") {
+		t.Errorf("%d %s", code, body)
+	}
+}

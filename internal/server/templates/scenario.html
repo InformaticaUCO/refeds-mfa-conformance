@@ -1,0 +1,42 @@
+{{template "head" .S.ID}}
+<p><a href="/">All the scenarios</a></p>
+<h1>{{.S.ID}} {{.S.Title}}</h1>
+<dl>
+<dt><strong>Before</strong></dt><dd>{{.S.Preconditions}}</dd>
+<dt><strong>In the browser of the user</strong></dt><dd>{{.S.Browser}}</dd>
+<dt><strong>Covers</strong></dt><dd>{{join .S.Covers}}</dd>
+</dl>
+{{if .S.Missing}}<p class="bad">Not available: it needs the declarations {{join .S.Missing}}.</p>
+{{else if .S.Exchanges}}<form method="post" action="/scenarios/{{.S.ID}}/attempts"><button>{{if .Exchanges}}Start again{{else}}Start{{end}}</button></form>{{end}}
+
+{{range $i, $x := .Exchanges}}
+<h2>Exchange {{inc $i}}: {{.State}}</h2>
+<p>Request <code>{{.Request}}</code>{{if .ForceAuthn}} with <code>ForceAuthn</code>{{end}}.{{if .NotBefore}} Not before {{time .NotBefore}}.{{end}}</p>
+{{if or (eq .State "not started") (eq .State "waiting")}}<p>Open in the browser of the user: <code>{{.StartURL}}</code></p>{{end}}
+{{if eq .State "refused"}}<p class="bad">{{.X.Response.Refusal}}</p>{{end}}
+{{if ne .State "not started"}}
+<form method="post" action="/exchanges/{{.ID}}/answers">
+<input type="hidden" name="scenario" value="{{$.S.ID}}">
+<fieldset><legend>Q-1. What did the IdP ask for, and which of it was completed? Leave all empty if it asked for nothing.</legend>
+<table>
+<tr><th></th><th>Asked for</th><th>Completed</th></tr>
+{{range factors}}<tr><td>{{.}}</td>
+<td><input type="checkbox" name="asked" value="{{.}}" aria-label="{{.}} asked for"{{if $x.X.Answers}}{{if has $x.X.Answers.Asked .}} checked{{end}}{{end}}></td>
+<td><input type="checkbox" name="completed" value="{{.}}" aria-label="{{.}} completed"{{if $x.X.Answers}}{{if has $x.X.Answers.Completed .}} checked{{end}}{{end}}></td></tr>
+{{end}}</table></fieldset>
+{{if not .X.Response}}<fieldset><legend>Q-2. No response has arrived. Is the user still trying?</legend>
+<label><input type="radio" name="q2" value="trying" required> Yes</label><br>
+<label><input type="radio" name="q2" value="way"> No, but there was a way forward or back</label><br>
+<label><input type="radio" name="q2" value="stranded"> No, and there was no way forward or back</label>
+</fieldset>{{end}}
+<button>{{if .X.Answers}}Change the answers{{else}}Save the answers{{end}}</button>
+</form>{{end}}
+{{end}}
+
+<h2>Result</h2>
+{{template "verdicts" .Result.Verdicts}}
+{{range .Result.NotJudged}}<p>Not judged: {{.}}</p>
+{{end}}{{range .Result.Notes}}<p>{{.}}</p>
+{{end}}
+</body>
+</html>
