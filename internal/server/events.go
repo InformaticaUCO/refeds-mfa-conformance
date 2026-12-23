@@ -19,7 +19,6 @@ func (h *server) version() (string, <-chan struct{}) {
 func (h *server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	c := http.NewResponseController(w)
-	_ = c.SetReadDeadline(time.Time{}) // ReadTimeout would end the context of the request
 	beat := time.NewTicker(heartbeat)
 	defer beat.Stop()
 	for {
