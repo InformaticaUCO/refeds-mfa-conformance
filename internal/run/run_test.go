@@ -642,6 +642,45 @@ func TestLostLogin(t *testing.T) {
 	}
 }
 
+// Whatever the user completes, and whatever login is lost, a conforming IdP fails nothing.
+func TestOperatorMistakesAreNoBreach(t *testing.T) {
+	sets := [][]suite.Factor{nil, {suite.Password}, {suite.SecondFactor}, {suite.Password, suite.SecondFactor}, {suite.Password, suite.PHRFactor}, suite.Factors}
+	for _, sc := range suite.Scenarios {
+		if len(sc.Steps) == 0 {
+			continue
+		}
+		t.Run(sc.ID, func(t *testing.T) {
+			r, idp := setup(t, all)
+			for _, last := range sets {
+				if len(last) == 1 && last[0] == suite.SecondFactor {
+					continue // the fake IdP goes on after a declined password, which is a breach
+				}
+				do := [][]suite.Factor{last}
+				if len(sc.Steps) > 1 {
+					do = [][]suite.Factor{sc.Steps[0].Do, last}
+				}
+				for lose := range len(sc.Steps) + 1 {
+					for _, lost := range sets {
+						if lose == 0 && len(lost) > 0 {
+							continue
+						}
+						idp.FreshBrowser()
+						s := drive(t, r, idp, sc.ID, tester{do: do, lose: lose, lost: lost})
+						for e, o := range outcomes(s) {
+							if o == suite.NotMet || o == suite.Departs {
+								t.Errorf("completed %v, lost %d %v: %s %s: %+v", do, lose, lost, e, o, s.Verdicts)
+							}
+						}
+						if err := r.Reset(); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestPrecedenceAndWarnings(t *testing.T) {
 	r, idp := setup(t, noPHR)
 	drive(t, r, idp, "S-03", tester{})
