@@ -3,6 +3,7 @@ package suite
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -95,7 +96,7 @@ func NewReport(c Settings, idp string, attempts []*Attempt, now time.Time) *Repo
 		r.Scenarios = append(r.Scenarios, sr)
 	}
 
-	d := r.contradictions()
+	d := r.contradictions(c, attempts)
 	for _, e := range Catalogue {
 		er := EntryReport{ID: e.ID, Level: e.Level, Text: e.Text, Verdicts: append([]Verdict{}, byEntry[e.ID]...)}
 		switch {
@@ -116,19 +117,38 @@ func NewReport(c Settings, idp string, attempts []*Attempt, now time.Time) *Repo
 
 // Fits says that the attempt sent the requests of the scenario, already adapted to the declarations, and left its waits.
 func (s *Scenario) Fits(c Settings, a *Attempt) bool {
-	if len(a.Exchanges) != len(s.Steps) {
+	if !s.sends(a) {
 		return false
 	}
 	for i, x := range a.Exchanges {
-		step := s.Steps[i]
-		if x.Request != step.Request || x.ForceAuthn != step.ForceAuthn {
-			return false
-		}
-		if i > 0 && !x.Sent.IsZero() && x.Sent.Sub(a.Exchanges[i-1].Received) < step.MinWait(c) {
+		if i > 0 && !x.Sent.IsZero() && x.Sent.Sub(a.Exchanges[i-1].Received) < s.Steps[i].MinWait(c) {
 			return false
 		}
 	}
 	return true
+}
+
+func (s *Scenario) sends(a *Attempt) bool {
+	return slices.EqualFunc(s.Steps, a.Exchanges, func(step Step, x *Exchange) bool {
+		return x.Request == step.Request && x.ForceAuthn == step.ForceAuthn
+	})
+}
+
+// breaches lists the entries not met in an attempt, whatever the declarations are now. None of them depends on the clock tolerance.
+func (s *Scenario) breaches(c Settings, a *Attempt) (entries []string) {
+	for _, d := range []Declarations{{General: true, PHR: true}, {PHR: true}} {
+		sc, _ := s.For(d)
+		if !sc.sends(a) {
+			continue
+		}
+		for _, v := range sc.Judge(c, a.Exchanges).Verdicts {
+			if v.Outcome == NotMet && !slices.Contains(entries, v.Entry) {
+				entries = append(entries, v.Entry)
+			}
+		}
+		break
+	}
+	return entries
 }
 
 // last returns the attempt to judge and how many fit. If the last one is stale there is none: the tester had replaced those before it.
@@ -161,54 +181,81 @@ func worst(vs []Verdict) Outcome {
 	return NotJudged
 }
 
-// each calls f for every judged exchange, with all that was completed in its session so far, if known.
-func (r *Report) each(f func(id string, x *exchange, done []Factor, known bool)) {
-	for _, s := range r.Scenarios {
-		var done []Factor
-		known := true
-		for _, x := range s.Exchanges {
-			earlier := done
-			if x.Answers != nil {
-				done = slices.Concat(done, x.Answers.Completed)
-			}
-			if x := newExchange(x); x.unready() == "" {
-				known = known && (!x.Restarted || x.askedAgain(earlier))
-				f(s.ID, x, done, known)
-			} else {
-				known = false
-			}
+// each calls f for every exchange that can be judged, with all that was completed in its session so far, if known.
+func each(xs []*Exchange, f func(x *exchange, done []Factor, known bool)) {
+	var done []Factor
+	known := true
+	for _, x := range xs {
+		earlier := done
+		if x.Answers != nil {
+			done = slices.Concat(done, x.Answers.Completed)
+		}
+		if x := newExchange(x); x.unready() == "" {
+			known = known && (!x.Restarted || x.askedAgain(earlier))
+			f(x, done, known)
+		} else {
+			known = false
 		}
 	}
 }
 
-// contradictions warns of identifiers that the declarations rule out, and returns the declarations corrected.
-func (r *Report) contradictions() Declarations {
+// contradictions warns of what the last attempts show against the declarations, also in those that these leave out, and returns the
+// declarations corrected.
+func (r *Report) contradictions(c Settings, attempts []*Attempt) Declarations {
 	d := r.Declarations
-	r.each(func(id string, x *exchange, _ []Factor, _ bool) {
+	for _, s := range r.Scenarios {
+		var last *Attempt
+		for _, a := range attempts {
+			if a.Scenario == s.ID {
+				last = a
+			}
+		}
+		if last == nil {
+			continue
+		}
+		r.contradicted(&d, s.ID, last.Exchanges)
+		if !s.Stale {
+			continue
+		}
+		if entries := Find(s.ID).breaches(c, last); len(entries) > 0 {
+			how := "repeat the scenario, or restore the declarations and the clock tolerance that it had"
+			if len(s.Missing) > 0 {
+				how = "declare " + strings.Join(s.Missing, ", ") + " again"
+			}
+			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: the last attempt is left out by a change in the declarations or the clock tolerance, but it had “not met” in %s. To judge it, %s",
+				s.ID, strings.Join(entries, ", "), how))
+		}
+	}
+	return d
+}
+
+func (r *Report) contradicted(d *Declarations, id string, xs []*Exchange) {
+	each(xs, func(x *exchange, _ []Factor, _ bool) {
 		if x.has(PHRID) && !d.PHR {
 			d.PHR = true
 			r.Warnings = append(r.Warnings, id+": the IdP asserted the Phishing-Resistant identifier, but D-2 says that it does not offer it")
 		}
-		if x.has(GeneralID) && !anyMFA(d) {
+		if x.has(GeneralID) && !anyMFA(*d) {
 			d.General = true
 			r.Warnings = append(r.Warnings, id+": the IdP asserted the General identifier, but the declarations say that it offers no MFA")
 		}
-		if id == "S-18" && x.Request == General && (x.asked(SecondFactor) || x.asked(PHRFactor)) {
+		if id == "S-18" && d.RememberDevice && x.Request == General && (x.asked(SecondFactor) || x.asked(PHRFactor)) {
 			r.Warnings = append(r.Warnings, "S-18: D-3 did not hold: the IdP asked for the second factor. If the device was remembered, do not declare D-3, and R-4.2.4-b will not be applicable")
 		}
 	})
-	return d
 }
 
 // manual collects the answers of the tester that bear on a manual entry.
 func (r *Report) manual(entry string) (out []string) {
-	r.each(func(id string, x *exchange, done []Factor, known bool) {
-		if known && (entry == "R-4.1-b" && x.has(GeneralID) || entry == "R-4.1-d" && x.has(PHRID)) {
-			out = append(out, fmt.Sprintf("%s: identifier asserted after the user completed %v in the session", id, done))
-		}
-		if (entry == "R-4.2.5-b" || entry == "R-4.2.5-c") && x.ForceAuthn {
-			out = append(out, fmt.Sprintf("%s: the IdP asked for %v; the user completed %v", id, x.Answers.Asked, x.Answers.Completed))
-		}
-	})
+	for _, s := range r.Scenarios {
+		each(s.Exchanges, func(x *exchange, done []Factor, known bool) {
+			if known && (entry == "R-4.1-b" && x.has(GeneralID) || entry == "R-4.1-d" && x.has(PHRID)) {
+				out = append(out, fmt.Sprintf("%s: identifier asserted after the user completed %v in the session", s.ID, done))
+			}
+			if (entry == "R-4.2.5-b" || entry == "R-4.2.5-c") && x.ForceAuthn {
+				out = append(out, fmt.Sprintf("%s: the IdP asked for %v; the user completed %v", s.ID, x.Answers.Asked, x.Answers.Completed))
+			}
+		})
+	}
 	return out
 }

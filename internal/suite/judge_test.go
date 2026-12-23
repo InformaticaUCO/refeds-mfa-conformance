@@ -469,6 +469,53 @@ func TestContradictedDeclarations(t *testing.T) {
 	}
 }
 
+// Withdrawing a declaration, or raising the tolerance, leaves an attempt out, but not in silence.
+func TestAttemptLeftOutWithABreach(t *testing.T) {
+	x := func(n int, r Request, factors []Factor, o *Observation) *Exchange {
+		return &Exchange{Request: r, Sent: at(n, 0), Received: at(n, time.Second), Response: o, Answers: &Answers{Asked: factors, Completed: factors}}
+	}
+	s08 := func(refs ...string) *Attempt {
+		return &Attempt{Scenario: "S-08", Exchanges: []*Exchange{x(0, PHR, res, assertion(at(0, 0), refs...))}}
+	}
+	forced := x(1, General, gen, assertion(at(1, 0), passOnly))
+	forced.ForceAuthn = true
+	g := assertion(at(0, 0), GeneralID)
+	s18 := &Attempt{Scenario: "S-18", Exchanges: []*Exchange{x(0, None, pw, assertion(at(0, 0), passOnly)), x(1, General, secondF, g)}}
+	general, onlyPHR := Declarations{General: true, UserG: true}, Declarations{PHR: true, UserP: true}
+	for _, tt := range []struct {
+		name      string
+		d         Declarations
+		tolerance time.Duration
+		attempts  []*Attempt
+		want      []string // each in its warning
+		entry     string
+		outcome   Outcome
+	}{
+		{"breach with the identifier", general, time.Minute, []*Attempt{s08(PHRID, passOnly)}, []string{"D-2 says", "S-08: the last attempt is left out"}, "R-4.2.2.2-a", NotJudged},
+		{"breach without it", general, time.Minute, []*Attempt{s08(passOnly)}, []string{"“not met” in R-4.2.2.2-a. To judge it, declare D-2, D-5 again"}, "R-4.2.2.2-a", NotApplicable},
+		{"no breach", general, time.Minute, []*Attempt{s08(PHRID)}, []string{"D-2 says"}, "R-4.2.2.2-a", NotJudged},
+		{"other requests", onlyPHR, time.Minute, []*Attempt{{Scenario: "S-17", Exchanges: []*Exchange{x(0, General, gen, g), forced}}}, []string{"S-17: the last attempt is left out"}, "R-4.2.2.1-a", NotApplicable},
+		{"longer wait", general, time.Hour, []*Attempt{{Scenario: "S-10", Exchanges: []*Exchange{x(0, None, pw, assertion(at(0, 0), passOnly)), x(1, General, secondF, assertion(at(1, 0), passOnly))}}}, []string{"“not met” in R-4.2.2.1-a. To judge it, repeat the scenario"}, "R-4.2.2.1-a", NotJudged},
+		{"replaced", general, time.Minute, []*Attempt{s08(PHRID, passOnly), {Scenario: "S-08", Exchanges: []*Exchange{{Request: PHR}}}}, nil, "R-4.2.2.2-a", NotApplicable},
+		{"D-3 is not declared", general, time.Minute, []*Attempt{s18}, nil, "R-4.2.4-b", NotApplicable},
+		{"counted", minute.Declarations, time.Minute, []*Attempt{s08(PHRID, passOnly)}, nil, "R-4.2.2.2-a", NotMet},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := NewReport(Settings{Declarations: tt.d, Tolerance: tt.tolerance}, "idp", tt.attempts, start)
+			ok := len(r.Warnings) == len(tt.want)
+			for i := range tt.want {
+				ok = ok && strings.Contains(r.Warnings[i], tt.want[i])
+			}
+			if !ok {
+				t.Errorf("warnings %q, want %q", r.Warnings, tt.want)
+			}
+			if o := entryIn(r, tt.entry).Outcome; o != tt.outcome {
+				t.Errorf("%s: %q, want %q", tt.entry, o, tt.outcome)
+			}
+		})
+	}
+}
+
 func TestUnsignedMessagesAreFlagged(t *testing.T) {
 	unsigned := func(o *Observation) *Observation { c := *o; c.Signed = false; return &c }
 	single := turn{pw, pw, assertion(at(0, 5*time.Second), passOnly), 0, 0}

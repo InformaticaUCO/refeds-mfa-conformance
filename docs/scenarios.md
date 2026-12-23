@@ -91,6 +91,9 @@ strength depends on it, the exchange is not judged: only the common checks other
 Decided only by the declarations, never by what the IdP answers. If the answers contradict them (for example, an
 identifier asserted by an IdP that declares no MFA), the suite warns and judges the entry.
 
+This looks at the last attempt of every scenario, also one that a later change in the declarations or the clock tolerance
+leaves out. Such an attempt gives no results, but if it had one “not met”, the report warns and says which entries.
+
 | Declared | Entries not applicable |
 |---|---|
 | No D-1 | R-4.2.2.1-a |
