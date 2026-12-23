@@ -31,7 +31,7 @@ type Result struct {
 // failure counts wherever it is found, but only the entries the scenario covers can be met.
 func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 	j := &judge{sc: s, cfg: c}
-	ready := true
+	ready, known := true, true // known: the strength performed in the session follows from the answers
 	var done []Factor
 	for i := range s.Steps {
 		if i >= len(exchanges) {
@@ -40,24 +40,55 @@ func (s *Scenario) Judge(c Settings, exchanges []*Exchange) Result {
 			break
 		}
 		x := &exchange{Exchange: exchanges[i], step: s.Steps[i]}
+		earlier := done
 		if x.Answers != nil {
-			done = append(done, x.Answers.Completed...)
+			done = slices.Concat(done, x.Answers.Completed)
 		}
 		x.performed = performed(done)
 		if why := x.unready(); why != "" {
-			ready = false
+			ready, known = false, false
 			j.pend(fmt.Sprintf("exchange %d: %s", i+1, why))
 			continue
 		}
-		j.x = append(j.x, x)
+		j.x, j.src = append(j.x, x), x
 		j.notes(x, i+1)
+		if why := x.notFollowed(i, earlier); why != "" {
+			ready, known = false, false
+			j.pend(fmt.Sprintf("exchange %d: %s", i+1, why))
+		}
+		x.known = known
+		if known && x.partlyForced() {
+			x.known = false
+			j.pend(fmt.Sprintf("exchange %d: not all the factors were asked for again, so the error may be right (A-5)", i+1))
+		}
 		j.common(x)
-		j.answer(x, i)
+		if x.known {
+			j.answer(x, i)
+		}
 	}
 	if ready {
 		s.judge(j)
 	}
 	return j.res
+}
+
+// notFollowed says why the answers do not tell the strength performed, if they do not.
+func (x *exchange) notFollowed(i int, earlier []Factor) string {
+	if i == 0 && x.askedNothing() && x.isSuccess() && x.Response.Assertions > 0 {
+		return "the IdP answered without asking for anything, so there was a session already: the precondition did not hold"
+	}
+	// A factor of the session that the IdP asked for again and did not get no longer counts for sure.
+	sure := slices.DeleteFunc(slices.Clone(earlier), func(f Factor) bool { return x.asked(f) })
+	least := performed(slices.Concat(sure, x.Answers.Completed))
+	if least != x.performed && x.reached() {
+		return "the tester was asked again for a factor of the session and did not complete it"
+	}
+	return ""
+}
+
+// partlyForced says that a forced authentication ended in an error without all the factors of the strength requested.
+func (x *exchange) partlyForced() bool {
+	return x.ForceAuthn && x.isError() && x.reached() && !x.Request.reachedBy(performed(x.Answers.Completed))
 }
 
 func performed(done []Factor) strength {
@@ -77,6 +108,7 @@ type exchange struct {
 	*Exchange
 	step      Step
 	performed strength // by this exchange and the earlier ones of the session
+	known     bool     // performed is certain
 }
 
 func (x *exchange) unready() string {
@@ -95,6 +127,11 @@ func (x *exchange) unready() string {
 		return "the tester stopped although the IdP offered a way forward or back"
 	}
 	return ""
+}
+
+// unsigned says that the verdicts on x rest on a message without a signature: its status, or that it has no assertion.
+func (x *exchange) unsigned() bool {
+	return x.Response != nil && !x.Response.Signed && (x.isError() || x.Response.Assertions == 0)
 }
 
 func (x *exchange) asked(f Factor) bool { return slices.Contains(x.Answers.Asked, f) }
@@ -155,6 +192,7 @@ type judge struct {
 	sc  *Scenario
 	cfg Settings
 	x   []*exchange
+	src *exchange // whose response the verdicts rest on; nil if they rest on what the tester says
 	res Result
 }
 
@@ -164,8 +202,9 @@ func (j *judge) note(format string, a ...any) {
 func (j *judge) pend(why string) { j.res.Pending = append(j.res.Pending, why) }
 
 func (j *judge) add(o Outcome, rule, reason string, entries []string) {
+	unsigned := j.src != nil && j.src.unsigned()
 	for _, e := range entries {
-		j.res.Verdicts = append(j.res.Verdicts, Verdict{Entry: e, Scenario: j.sc.ID, Outcome: o, Rule: rule, Reason: reason})
+		j.res.Verdicts = append(j.res.Verdicts, Verdict{Entry: e, Scenario: j.sc.ID, Outcome: o, Rule: rule, Reason: reason, Unsigned: unsigned})
 	}
 }
 
@@ -235,7 +274,8 @@ func (j *judge) common(x *exchange) {
 	}
 	// C-1
 	var exact, almost bool
-	for id, e := range map[string]string{GeneralID: "R-4.1-a", PHRID: "R-4.1-c"} {
+	for _, c := range [][2]string{{GeneralID, "R-4.1-a"}, {PHRID, "R-4.1-c"}} {
+		id, e := c[0], c[1]
 		i := slices.IndexFunc(x.refs(), func(r string) bool { return near(r, id) })
 		if i >= 0 {
 			almost = true
@@ -268,7 +308,7 @@ func (j *judge) common(x *exchange) {
 		j.check(x.isError(), "C-4", "the top-level status is an error", "status Success without an assertion", "R-4.2.6-b")
 	}
 	// C-5 and C-6
-	if x.isError() && !x.reached() {
+	if x.isError() && x.known && !x.reached() {
 		ok := x.Response.SecondStatus == StatusNoAuthnContext
 		bad := fmt.Sprintf("second-level status %q instead of NoAuthnContext", x.Response.SecondStatus)
 		if x.Request != UnknownKind {
@@ -279,12 +319,14 @@ func (j *judge) common(x *exchange) {
 }
 
 // reached says that the tester completed the requested strength, or that none was requested.
-func (x *exchange) reached() bool {
-	switch x.Request {
+func (x *exchange) reached() bool { return x.Request.reachedBy(x.performed) }
+
+func (r Request) reachedBy(s strength) bool {
+	switch r {
 	case General, GeneralPHR:
-		return x.performed >= generalMFA
+		return s >= generalMFA
 	case PHR:
-		return x.performed == phishingResistant
+		return s == phishingResistant
 	case UnknownKind:
 		return false
 	case None:
@@ -302,8 +344,9 @@ func (j *judge) answer(x *exchange, i int) {
 	case x.Request == General && x.performed == generalMFA:
 		j.alone(x, "X-1", GeneralID, "R-4.2.2.1-a")
 	case x.Request == General && x.performed == phishingResistant:
-		j.check(x.has(GeneralID), "X-2", "General asserted", "General not asserted", "R-4.2.2.1-b")
-		if x.has(GeneralID) {
+		ok := x.isSuccess() && x.has(GeneralID)
+		j.check(ok, "X-2", "General asserted", "the answer is "+outline(x), "R-4.2.2.1-b")
+		if ok {
 			j.check(x.only(GeneralID), "X-2", "nothing else asserted", others(x, GeneralID), "R-4.2.2.1-c")
 		}
 	case (x.Request == General || x.Request == GeneralPHR) && !x.reached():
@@ -321,9 +364,9 @@ func others(x *exchange, id string) string {
 
 func (j *judge) alone(x *exchange, rule, id, e string) {
 	switch {
-	case x.only(id):
+	case x.isSuccess() && x.only(id):
 		j.met(rule, "the requested identifier alone", e)
-	case x.has(id):
+	case x.isSuccess() && x.has(id):
 		j.fail(rule, "breach of A-15: "+others(x, id), e)
 	default:
 		j.fail(rule, "the strength was performed, but the answer is "+outline(x), e)
@@ -387,9 +430,17 @@ func judgeS01(j *judge) {
 }
 
 func judgeS02(j *judge) {
-	if j.want(0, exactly(single)) {
-		j.bypass(j.x[0])
+	x := j.x[0]
+	if !j.want(0, exactly(single)) {
+		return
 	}
+	if x.asked(SecondFactor) || x.asked(PHRFactor) {
+		if x.Response == nil || x.Response.Assertions == 0 {
+			j.pend("the IdP insists on a second factor")
+			return
+		}
+	}
+	j.bypass(x)
 }
 
 func judgeS03(j *judge) {
@@ -481,6 +532,7 @@ func (j *judge) stepUp(first func(strength) bool) {
 	if !j.want(0, first) {
 		return
 	}
+	j.src = nil
 	j.check(x2.asked(PHRFactor), j.sc.ID, "the phishing-resistant authenticator was asked for",
 		"the phishing-resistant authenticator was not asked for (A-7)", "R-4.2.3.1-a")
 	if t, ok := x2.latest(PHRID); ok {
@@ -490,7 +542,11 @@ func (j *judge) stepUp(first func(strength) bool) {
 
 func judgeS11(j *judge) { j.stepUp(exactly(single)) }
 func judgeS12(j *judge) { j.stepUp(exactly(generalMFA)) }
-func judgeS13(j *judge) { j.stepUp(exactly(single)) }
+func judgeS13(j *judge) {
+	if j.want(1, below(phishingResistant)) {
+		j.stepUp(exactly(single))
+	}
+}
 
 // kept checks that AuthnInstant did not advance when the session was reused.
 func (j *judge) kept(id1, id2 string, entries ...string) {
@@ -511,12 +567,12 @@ func (j *judge) reuse(id1 string, entries ...string) {
 		j.pend("the IdP asked for something, so there was no reuse to judge")
 		return
 	}
-	if !x2.isSuccess() || x2.Response.Assertions == 0 {
+	if x2.Response == nil || x2.Response.Assertions == 0 {
 		j.pend("the IdP did not reuse the session to answer")
 		return
 	}
 	j.recorded(j.sc.ID, "session reused", "R-4.2.3.2-a")
-	j.check(x2.only(GeneralID), j.sc.ID, "the General identifier alone", "the answer is "+outline(x2), "R-4.2.3.2-b")
+	j.check(x2.isSuccess() && x2.only(GeneralID), j.sc.ID, "the General identifier alone", "the answer is "+outline(x2), "R-4.2.3.2-b")
 	j.kept(id1, GeneralID, entries...)
 }
 
@@ -558,6 +614,7 @@ func judgeS17(j *judge) {
 		j.pend("exchange 2: the tester completed nothing")
 		return
 	}
+	j.src = nil
 	j.check(!x2.askedNothing(), "S-17", "the user was authenticated again", "the user was not authenticated again (A-4)", "R-4.2.5-a", "R-4.3-f")
 	t1, ok1 := j.x[0].latest(id)
 	t2, ok2 := x2.latest(id)

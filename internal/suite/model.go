@@ -100,8 +100,11 @@ type Exchange struct {
 	Answers    *Answers     `json:"answers,omitempty"`
 }
 
-// Finished says that nothing more is expected from the IdP.
-func (x *Exchange) Finished() bool { return x.Response != nil || x.Answers.Abandoned() }
+// Finished says that nothing more is expected from the IdP. A refused message settles nothing.
+func (x *Exchange) Finished() bool { return x.Answered() || x.Answers.Abandoned() }
+
+// Answered says that there is a response that was not refused.
+func (x *Exchange) Answered() bool { return x.Response != nil && x.Response.Refusal == "" }
 
 // Settings of a run.
 type Settings struct {
@@ -135,4 +138,5 @@ type Verdict struct {
 	Outcome  Outcome `json:"outcome"`
 	Rule     string  `json:"rule,omitempty"`
 	Reason   string  `json:"reason"`
+	Unsigned bool    `json:"unsigned,omitempty"` // it rests on a message that nothing proves the IdP sent
 }
