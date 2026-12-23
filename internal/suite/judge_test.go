@@ -435,6 +435,23 @@ func TestTimes(t *testing.T) {
 	})
 }
 
+// The suite cannot see where the pause was, so a late time in S-09 says what else can explain it.
+func TestLateTimeInS09(t *testing.T) {
+	for name, tt := range map[string]struct {
+		at    time.Duration
+		doubt bool
+	}{"late": {5 * time.Minute, true}, "before the exchange": {-time.Hour, false}} {
+		r := play(t, "S-09", turn{gen, gen, assertion(at(0, tt.at), GeneralID), 5 * time.Minute, 0})
+		v := byRule(r, "S-09")
+		if len(v) != 2 || v[0].Outcome != Departs || strings.Contains(v[0].Reason, "unless the pause was before the password") != tt.doubt {
+			t.Errorf("%s: %+v", name, v)
+		}
+	}
+	if b := Find("S-09").Browser; !strings.Contains(b, "enter the password at once") {
+		t.Errorf("the instruction does not say where the pause goes: %q", b)
+	}
+}
+
 func TestVerdictsKeepTheirOrder(t *testing.T) {
 	x := turn{res, res, assertion(at(0, 0), GeneralID+"/", PHRID+"/"), 0, 0}
 	first := play(t, "S-05", x)

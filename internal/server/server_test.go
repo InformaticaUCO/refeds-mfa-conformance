@@ -239,6 +239,10 @@ func TestPages(t *testing.T) {
 	if !strings.Contains(body, "wait 2m10s") {
 		t.Error("the wait is not shown")
 	}
+	c.post("/scenarios/S-09/attempts", nil)
+	if _, body, _ = c.do(http.MethodGet, "/scenarios/S-09", "", ""); !strings.Contains(body, "not before the first") {
+		t.Error("the step does not say where the pause goes")
+	}
 }
 
 func TestQ2(t *testing.T) {

@@ -552,16 +552,20 @@ func judgeS09(j *judge) {
 		return
 	}
 	if x.Received.Sub(x.Sent) < j.cfg.Wait() {
-		j.pend("the tester did not wait " + j.cfg.Wait().String() + " between factors")
+		j.pend("the tester did not wait " + j.cfg.Wait().String() + " between factors: repeat the scenario, enter the password at once and wait after it")
 		return
 	}
 	t, ok := x.latest(GeneralID)
 	if !ok || !j.clocksAgree(x) {
 		return
 	}
-	in := !t.Before(x.Sent.Add(-j.cfg.Tolerance)) && !t.After(x.Received.Add(j.cfg.Tolerance-j.cfg.Wait()))
-	j.time(in, "AuthnInstant is the time of the first factor", "AuthnInstant "+stamp(t)+" is not the time of the first factor",
-		"R-4.2.4-a", "R-4.2.4.2-a")
+	bad := "AuthnInstant " + stamp(t) + " is before the exchange, so it is not the time of the first factor"
+	late := t.After(x.Received.Add(j.cfg.Tolerance - j.cfg.Wait()))
+	if late {
+		bad = "AuthnInstant " + stamp(t) + " is that of the second factor, unless the pause was before the password: " +
+			"if so, repeat the scenario, enter the password at once and wait after it"
+	}
+	j.time(!late && !t.Before(x.Sent.Add(-j.cfg.Tolerance)), "AuthnInstant is the time of the first factor", bad, "R-4.2.4-a", "R-4.2.4.2-a")
 }
 
 func judgeS10(j *judge) {

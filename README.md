@@ -232,7 +232,7 @@ For each exchange, in order:
    the same one for all its exchanges. S-18 and S-19 need a profile in which the device was
    remembered before.
 3. Complete the factors in `complete` if the IdP asks for them, and decline any other. If there
-   is `pause_seconds`, wait that long between the two factors.
+   is `pause_seconds`, complete the first factor at once and wait that long before the second.
 4. Send the answers:
 
    ```json

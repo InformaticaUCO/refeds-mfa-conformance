@@ -282,12 +282,15 @@ not the one the scenario needs, the rule for the strength performed applies and 
 
 - **Covers**: R-4.2.4-a, R-4.2.4.2-a
 - **Preconditions**: D-1, D-4; fresh. The login page allows a pause of *W* between factors
-- **Browser**: as G, enter the password, wait *W*, then complete the second factor at once
+- **Browser**: as G, enter the password at once, wait *W*, then complete the second factor at once
 - **Request**: `mfa`
 - **Checks**:
   - X-1
   - `AuthnInstant` not later than *received* − *W* + tolerance, nor earlier than *sent* − tolerance: R-4.2.4-a and R-4.2.4.2-a met
   - Outside those limits: departs. A later time is that of the second factor, not the first
+  - Not judged if the whole exchange lasted less than *W*
+- **Limit**: the suite sees only when the exchange began and ended, not when each factor was completed. If the user waits
+  before the password instead of after it, the right time also looks late, so the reason of that departure says how to rule it out
 
 ### S-10 Step-up from a single factor to General MFA
 
