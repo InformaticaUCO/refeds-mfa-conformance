@@ -22,17 +22,27 @@ var minute = suite.Settings{Declarations: all, Tolerance: time.Minute}
 // reports starts the suite again over the same directory.
 func reports(t *testing.T, dir string, settings suite.Settings, idp *fakeidp.IdP, spEntity, spACS string) *Reports {
 	t.Helper()
-	md, err := samlsp.ParseMetadata(idp.Metadata())
-	if err != nil {
-		t.Fatal(err)
-	}
+	return NewReports(dir, setupOf(t, settings, idp, spEntity, spACS), idp.Clock.Now)
+}
+
+// setupOf an IdP, or of none if idp is nil.
+func setupOf(t *testing.T, settings suite.Settings, idp *fakeidp.IdP, spEntity, spACS string) Setup {
+	t.Helper()
 	u, _ := url.Parse(spACS)
 	key, cert := spPair()
-	s, err := sp.New(sp.Options{EntityID: spEntity, ACS: *u, Key: key, Certificate: cert, IdP: md})
+	o := sp.Options{EntityID: spEntity, ACS: *u, Key: key, Certificate: cert}
+	if idp != nil {
+		md, err := samlsp.ParseMetadata(idp.Metadata())
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.IdP = md
+	}
+	s, err := sp.New(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewReports(dir, settings, s, md.EntityID, idp.Clock.Now)
+	return Setup{Settings: settings, SP: s}
 }
 
 func newIdP() *fakeidp.IdP {
@@ -354,8 +364,8 @@ func TestExchangeOfAReportThatIsNotOpen(t *testing.T) {
 	closed(rs)
 }
 
-// The verdicts follow the current settings, and what does not fit them has to be repeated.
-func TestContinueWithOtherSettings(t *testing.T) {
+// The verdicts follow the settings of the report, and what does not fit them has to be repeated.
+func TestChangeSettings(t *testing.T) {
 	idp, dir := newIdP(), t.TempDir()
 	rs := reports(t, dir, minute, idp, entity, acs)
 	r, err := rs.New()
@@ -366,15 +376,20 @@ func TestContinueWithOtherSettings(t *testing.T) {
 		drive(t, r, fakeidp.New(idp.Clock, entity, acs), id, tester{})
 	}
 	file := filepath.Join(dir, r.ID()+".json")
-	before, _ := os.ReadFile(file)
 	ran := func(s suite.Settings) (out string) {
 		t.Helper()
-		rs := reports(t, dir, s, idp, entity, acs)
-		r, err := rs.Continue(only(t, rs).ID)
-		if err != nil {
-			t.Fatal(err)
+		if closed, err := rs.Configure(setupOf(t, s, idp, entity, acs)); err != nil || closed != "" {
+			t.Fatalf("%q %v", closed, err)
+		}
+		r, open := rs.Current()
+		if !open || r.ID() != only(t, rs).ID || r.Settings().Declarations != s.Declarations {
+			t.Fatal("the open report did not change")
 		}
 		rep := r.Report()
+		again := reports(t, dir, minute, idp, entity, acs) // the settings of the file count, not these
+		if same, err := again.Continue(r.ID()); err != nil || asJSON(t, same.Report()) != asJSON(t, rep) {
+			t.Errorf("continued: %v", err)
+		}
 		if rep.HasNotMet {
 			t.Errorf("%+v: false breaches", s)
 		}
@@ -397,14 +412,7 @@ func TestContinueWithOtherSettings(t *testing.T) {
 	if got := ran(suite.Settings{Declarations: onlyPH, Tolerance: time.Minute}); got != "" {
 		t.Errorf("only PHR: %q", got)
 	}
-	if after, _ := os.ReadFile(file); string(after) != string(before) {
-		t.Error("continuing changed the file")
-	}
-
-	rs = reports(t, dir, suite.Settings{Declarations: onlyPH, Tolerance: time.Minute}, idp, entity, acs)
-	if r, err = rs.Continue(r.ID()); err != nil {
-		t.Fatal(err)
-	}
+	r, _ = rs.Current()
 	drive(t, r, fakeidp.New(idp.Clock, entity, acs), "S-17", tester{})
 	if s := scenario(r.Report(), "S-17"); s.Attempts != 1 || len(s.Verdicts) == 0 {
 		t.Errorf("repeated: %+v", s)

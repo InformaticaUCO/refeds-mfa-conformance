@@ -63,7 +63,7 @@ func setupWith(t *testing.T, sign bool) *client {
 	c := &client{t: t}
 	dir := filepath.Join(t.TempDir(), "runs")
 	reboot := func() {
-		rs := run.NewReports(dir, suite.Settings{Declarations: d, Tolerance: time.Minute}, s, fakeidp.EntityID, clock.Now)
+		rs := run.NewReports(dir, run.Setup{Settings: suite.Settings{Declarations: d, Tolerance: time.Minute}, SP: s}, clock.Now)
 		h = New(rs, s, base, base.Host, func(rep *suite.Report) ([]string, error) {
 			c.saved = append(c.saved, rep)
 			return []string{"/dir/report.html", "/dir/report.json"}, c.saveErr

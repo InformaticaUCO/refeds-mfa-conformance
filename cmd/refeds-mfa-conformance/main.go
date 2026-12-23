@@ -112,7 +112,7 @@ func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 	if err != nil {
 		return exitError, err
 	}
-	reports := run.NewReports(c.RunsDir, suite.Settings{Declarations: c.Declarations, Tolerance: c.Allowance}, s, idp.EntityID, time.Now)
+	reports := run.NewReports(c.RunsDir, run.Setup{Settings: suite.Settings{Declarations: c.Declarations, Tolerance: c.Allowance}, SP: s}, time.Now)
 
 	save := func(rep *suite.Report) ([]string, error) { return write(c.ReportDir, rep) }
 
