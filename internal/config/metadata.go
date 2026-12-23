@@ -41,7 +41,7 @@ func ParseMetadata(b []byte, entityID string) (*saml.EntityDescriptor, error) {
 	if err == nil {
 		if len(e.IDPSSODescriptors) == 0 {
 			if entityID != "" {
-				return nil, fmt.Errorf("%q: %w", entityID, ErrNoEntity)
+				return nil, fmt.Errorf("%w: %q", ErrNoEntity, entityID)
 			}
 			return nil, errors.New("the metadata is not of an IdP")
 		}
@@ -54,7 +54,7 @@ func ParseMetadata(b []byte, entityID string) (*saml.EntityDescriptor, error) {
 	case len(ids) == 0:
 		return nil, errors.New("the metadata has no IdP")
 	case entityID != "":
-		return nil, fmt.Errorf("%q: %w", entityID, ErrNoEntity)
+		return nil, fmt.Errorf("%w: %q", ErrNoEntity, entityID)
 	case len(ids) > 1:
 		return nil, &SeveralError{IdPs: ids}
 	}

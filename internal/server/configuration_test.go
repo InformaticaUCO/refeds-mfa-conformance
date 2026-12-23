@@ -135,7 +135,7 @@ func TestInvalidConfiguration(t *testing.T) {
 	if code != http.StatusBadRequest {
 		t.Errorf("%d", code)
 	}
-	for _, want := range []string{`value="http://idp.example.org/&lt;x&gt;"`, "is not https", `value="soon"`, "is not a duration", `name="D-3" checked`, `name="sign_requests" checked`} {
+	for _, want := range []string{`value="http://idp.example.org/&lt;x&gt;"`, "is not https", `value="soon"`, "not a duration such as 60s, of 24h at most: &#34;soon&#34;", `name="D-3" checked`, `name="sign_requests" checked`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %s in %s", want, body)
 		}
