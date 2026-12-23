@@ -120,9 +120,10 @@ On every response, over every `<AuthnStatement>` of every assertion. *Identifier
 | C-5 | The second-level status is `NoAuthnContext`, when the IdP answered with an error because it did not reach a requested identifier | R-4.3-h, R-4.3-i | Not met |
 | C-6 | Same check as C-5, also for the request `unknown` | R-4.2.6-c | Departs |
 
-- C-1 to C-3 give *met* only when the response has an identifier.
+- C-1 and C-2 give *met* only when the response has an identifier. C-3 never does: *met* comes from the checks of time in
+  the scenarios.
 - C-5 gives the same result to both entries, because the SP cannot tell the causes apart (A-19).
-- C-5 and C-6 are not judged if the tester did complete the requested strength: the cause of the error is then unknown.
+- C-5 and C-6 do not apply if the tester did complete the requested strength: the cause of the error is then unknown.
 
 ## Answer rules
 
@@ -156,7 +157,8 @@ the rule for the strength performed applies and the rest of the scenario is not 
 
 - *Fresh*: a browser profile without cookies of the IdP, so with no session and no remembered device.
 - *Session*: the same browser as the previous exchange.
-- **Covers** lists the entries the scenario can settle, with those of the common checks.
+- **Covers** lists the entries the scenario can settle, with those of the common checks. The common checks and the answer
+  rules apply to every exchange: a failure counts for any entry in any scenario, but only the entries listed can be met.
 
 ### S-01 Metadata
 
