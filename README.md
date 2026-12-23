@@ -88,6 +88,8 @@ arrives before you continue its report, continue it and reload that page.
 - A report never changes its IdP. If you configure another one, the open report closes. It can continue later.
 - A report cannot continue if the entity ID of the SP or the address that receives the responses changed,
   or if its file is damaged or has a later version. The home page says why, and the file is left as it is.
+- The answers of an older report may lack whether the authenticator asked for a PIN, fingerprint or face, or where the
+  pause of S-09 was. What depends on that is not judged until you answer in the page of the scenario. There is no need to repeat it.
 - The files of the first version have no metadata, so they continue only while their IdP is the configured one.
 
 > The files hold personal data of the test users and whole SAML messages. Only their owner can read
@@ -263,6 +265,14 @@ For each exchange, in order:
    - If the IdP let the user choose, put all it offered in `asked` and the one used in `completed`,
      and add `"choice": true`. In S-18 and S-19, what was offered instead of the password is then not taken
      for a second factor asked for. In the other scenarios it changes no result.
+
+   Two more fields are optional. They are ignored where they do not matter, and 400 if the value is unknown:
+
+   - `user_verification`: whether the phishing-resistant authenticator asked for a PIN, fingerprint or face: `yes`, `no` or
+     `unknown`. It matters if no password was completed: without a PIN, fingerprint or face, it is a single factor.
+   - `pause`: where the pause of S-09 was: `between` the factors or `elsewhere`, also if you are not sure.
+
+   What depends on one that is missing is not judged, and `not_judged` says why.
 
    If no valid response arrived, a refused one included, add `"still_trying": false` and `"way_out"`, which says if the page of the
    IdP offered any way forward or back. An exception or a dead-end page without a link back to the
