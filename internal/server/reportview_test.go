@@ -144,7 +144,11 @@ func TestVerdictsWorstFirst(t *testing.T) {
 func TestScenarioOutcomes(t *testing.T) {
 	r := reportOf()
 	r.Scenarios = []suite.ScenarioReport{{ID: "S-03", Verdicts: []suite.Verdict{{Outcome: suite.Met}, {Outcome: suite.NotMet}, {Outcome: suite.Met}}, NotJudged: []string{"why"}}}
-	got := newReportView(r).Scenarios[0].Outcomes
+	s := newReportView(r).Scenarios[0]
+	if s.Verdicts[0].Outcome != suite.NotMet || r.Scenarios[0].Verdicts[0].Outcome != suite.Met {
+		t.Errorf("not sorted, or the report itself was: %+v", s.Verdicts)
+	}
+	got := s.Outcomes
 	if !slices.Equal(got, []tally{{suite.NotMet, 1}, {suite.NotJudged, 1}, {suite.Met, 2}}) {
 		t.Errorf("%+v", got)
 	}

@@ -38,7 +38,7 @@
 
 <h2>Requirements</h2>
 {{range .Groups}}<section class="group" id="{{slug .Outcome}}">
-<h3>{{icon .Outcome}}<span class="{{slug .Outcome}}">{{.Outcome}}</span> <small>{{len .Entries}}</small></h3>
+<h3 class="{{slug .Outcome}}">{{icon .Outcome}}<span>{{.Outcome}}</span> <small>{{len .Entries}}</small></h3>
 <p class="meaning">{{.Meaning}}</p>
 <ol class="rows">
 {{range .Entries}}{{template "entry" .}}{{end}}</ol>
@@ -78,7 +78,7 @@
 {{define "entry"}}<li class="row" data-outcomes="{{slug .Outcome}}" data-index="{{.Index}}">
 {{if or .Verdicts .Answers}}<details data-key="{{.ID}}"{{if .Open}} open{{end}}><summary>{{template "requirement" .}}</summary>
 <div class="body" id="{{.ID}}">
-{{if .Verdicts}}<ul class="verdicts">{{range .Verdicts}}<li>{{template "outcome" .Outcome}} <a href="#{{.Scenario}}">{{.Scenario}}</a> <span class="reason">{{.Reason}}{{if and .Rule (ne .Rule .Scenario)}} <span class="rule">Rule {{.Rule}}.</span>{{end}}{{if .Unsigned}} <strong class="flag">(unsigned message)</strong>{{end}}</span></li>
+{{if .Verdicts}}<ul class="verdicts">{{range .Verdicts}}<li><a href="#{{.Scenario}}">{{.Scenario}}</a> <span class="reason">{{.Reason}}{{if and .Rule (ne .Rule .Scenario)}} <span class="rule">Rule {{.Rule}}.</span>{{end}}{{if .Unsigned}} <strong class="flag">(unsigned message)</strong>{{end}}</span> {{template "outcome" .Outcome}}</li>
 {{end}}</ul>{{end}}{{if .Answers}}<ul class="answers">{{range .Answers}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </div></details>{{else}}<div class="plain" id="{{.ID}}">{{template "requirement" .}}</div>{{end}}
 </li>
@@ -91,7 +91,7 @@
 <div class="body" id="{{.ID}}">
 {{range .NotJudged}}<p>Not judged: {{.}}.</p>
 {{end}}{{range .Notes}}<p>{{.}}</p>
-{{end}}{{if .Verdicts}}<ul class="verdicts by-entry">{{range .Verdicts}}<li>{{template "outcome" .Outcome}} <a href="#{{.Entry}}">{{.Entry}}</a> <span class="reason">{{.Reason}}{{if and .Rule (ne .Rule .Scenario)}} <span class="rule">Rule {{.Rule}}.</span>{{end}}{{if .Unsigned}} <strong class="flag">(unsigned message)</strong>{{end}}</span></li>
+{{end}}{{if .Verdicts}}<ul class="verdicts by-entry">{{range .Verdicts}}<li><a href="#{{.Entry}}">{{.Entry}}</a> <span class="reason">{{.Reason}}{{if and .Rule (ne .Rule .Scenario)}} <span class="rule">Rule {{.Rule}}.</span>{{end}}{{if .Unsigned}} <strong class="flag">(unsigned message)</strong>{{end}}</span> {{template "outcome" .Outcome}}</li>
 {{end}}</ul>{{end}}
 {{$id := .ID}}{{range $i, $x := .Exchanges}}{{if not .Sent.IsZero}}<section class="exchange">
 <h4>Exchange {{inc $i}}: request <code>{{.Request}}</code>{{if .ForceAuthn}} with <code>ForceAuthn</code>{{end}}</h4>

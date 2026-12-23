@@ -71,8 +71,7 @@ func newReportView(r *suite.Report) *reportView {
 			if e.Outcome != o {
 				continue
 			}
-			e.Verdicts = slices.Clone(e.Verdicts)
-			slices.SortStableFunc(e.Verdicts, func(a, b suite.Verdict) int { return cmp.Compare(rank(a.Outcome), rank(b.Outcome)) })
+			e.Verdicts = worstFirst(e.Verdicts)
 			g.Entries = append(g.Entries, entryView{EntryReport: e, Index: i, Open: o == suite.NotMet || o == suite.Departs})
 		}
 		switch {
@@ -83,12 +82,17 @@ func newReportView(r *suite.Report) *reportView {
 		}
 	}
 	for _, s := range r.Scenarios {
+		s.Verdicts = worstFirst(s.Verdicts)
 		v.Scenarios = append(v.Scenarios, scenarioResult{s, tallies(s)})
 	}
 	return v
 }
 
-func rank(o suite.Outcome) int { return slices.Index(severity, o) }
+// worstFirst sorts a copy: the report itself does not change.
+func worstFirst(vs []suite.Verdict) []suite.Verdict {
+	rank := func(v suite.Verdict) int { return slices.Index(severity, v.Outcome) }
+	return slices.SortedStableFunc(slices.Values(vs), func(a, b suite.Verdict) int { return cmp.Compare(rank(a), rank(b)) })
+}
 
 func tallies(s suite.ScenarioReport) (out []tally) {
 	n := map[suite.Outcome]int{suite.NotJudged: len(s.NotJudged)}
