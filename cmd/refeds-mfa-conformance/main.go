@@ -124,6 +124,14 @@ func serve(ctx context.Context, path string, allowRemote bool) (int, error) {
 		}
 		log.Printf("WARNING: other machines may reach %s, and the suite has no access control", c.Listen)
 	}
+	unlock, err := run.Lock(c.RunsDir)
+	if errors.Is(err, run.ErrLocked) {
+		return exitError, fmt.Errorf("%w. Go on in the browser with the one that is running, or stop it first. To run both, move this configuration to another directory", err)
+	}
+	if err != nil {
+		log.Printf("WARNING: do not start another suite in this directory: it may not be refused, and reports would be lost: no lock: %v", err)
+	}
+	defer unlock()
 	var idp *saml.EntityDescriptor // if there is none yet, the web asks for it
 	if c.IdPMetadata != "" || allowRemote {
 		if idp, err = c.Metadata(ctx); err != nil {

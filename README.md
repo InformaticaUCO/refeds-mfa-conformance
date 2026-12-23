@@ -70,6 +70,9 @@ Every change is saved at once in `runs/`, next to the configuration file, with o
 Stop the suite whenever you want and continue later, even in the middle of a login: if the response
 arrives before you continue its report, continue it and reload that page.
 
+- Only one suite at a time can use a directory: a second one refuses to start, with exit code 2. The lock of
+  the first ends with it, even if it is killed. To run two, put each configuration in its own directory.
+  On Windows, and on file systems without locks, there is only a warning at the start: do not start two.
 - A new report deletes no other. To delete one, delete its file while it is not open.
 - If a change cannot be saved, it is not made, and no request is sent to the IdP.
 - Each report keeps its own configuration: the IdP with its metadata, the declarations, the clock
