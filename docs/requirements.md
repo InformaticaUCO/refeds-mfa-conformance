@@ -438,7 +438,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: Partly. `AuthnInstant` is visible. The time of each step is not: the SP knows only when it sent the request and got the response, by its own clock.
-- **Precondition**: The user completed at least one interactive step. The start of the IdP session and the time of each step are known. If MFA is asserted, the first step contributed to it. After a forced authentication, only its own steps count.
+- **Precondition**: The user completed at least one interactive step. The start of the IdP session and the time of each step are known. If MFA is asserted, the first step contributed to it. In the response to a forced request, only the steps of the forced authentication count.
 - **Scope**: In
 - **Ambiguities**: [A-2](#a-2), [A-3](#a-3)
 
@@ -486,7 +486,7 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: SHOULD
 - **Binds**: IdP
 - **Observable**: Partly. Same limits as R-4.2.4-a.
-- **Precondition**: The IdP asserted either identifier. The start of the session and the time of each factor are known. The first factor contributed to the asserted strength. After a forced authentication, only its own factors count.
+- **Precondition**: The IdP asserted either identifier. The start of the session and the time of each factor are known. The first factor contributed to the asserted strength. In the response to a forced request, only the factors of the forced authentication count.
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
 - **Ambiguities**: [A-2](#a-2), [A-3](#a-3), [A-16](#a-16)
@@ -511,10 +511,10 @@ REFEDS practitioner’s guide, which is informative and not in this repository. 
 - **Level**: SHOULD NOT
 - **Binds**: IdP
 - **Observable**: Yes. `AuthnInstant` compared between two assertions of the same IdP session.
-- **Precondition**: The SP already holds an assertion with either identifier. A second request was answered from the same session, with no interaction by the user.
+- **Precondition**: The SP already holds an assertion with either identifier. A second request was answered from the same session, with no interaction by the user. There was no forced authentication in between: after one, the time may go back to an earlier value (A-3).
 - **Scope**: In
 - **Applies to**: IdPs that offer MFA, General or Phishing-Resistant; *not applicable* to the rest (decision on [A-19](#a-19))
-- **Ambiguities**: [A-1](#a-1)
+- **Ambiguities**: [A-1](#a-1), [A-3](#a-3)
 
 ### §4.2.5 Forced Authentication
 
@@ -831,8 +831,8 @@ preference. Those with a **Decision** by the maintainer are settled, except for 
 
 **Criterion**: ambiguities are decided by what the profile says and, where it is silent or allows two readings, by
 what the REFEDS *Practitioner’s Guide for REFEDS Multi-Factor Authentication Profile v2.0* (V1.0, 10 June 2026) says.
-The profile prevails over the guide. No other source is used, except in A-1 and A-3, where neither settles the
-case and the maintainer decides.
+The profile prevails over the guide. No other source is used, except in A-1, A-3 and A-5, where neither settles
+the case and the maintainer decides.
 
 ### A-1
 
@@ -883,13 +883,14 @@ case and the maintainer decides.
 
 **Consequence**: `AuthnInstant` is the only trace of a forced authentication in the response. Under the second reading the SP cannot observe R-4.2.5-a at all.
 
-**Entries**: R-4.2.5-a, R-4.2.4-a, R-4.2.4.2-a, R-4.3-f
+**Entries**: R-4.2.5-a, R-4.2.4-a, R-4.2.4.2-a, R-4.2.4.4-a, R-4.3-f
 
-**Decision** (2026-12-23): Reading 1. After a forced authentication, the time is that of its first interactive step, not that of the original session. The “earliest time” of §4.2.4 and §4.2.4.2 counts from the start of the forced authentication. Source: Maintainer’s decision.
+**Decision** (2026-12-23): Reading 1. In the response to a forced authentication request, the time is that of the first interactive step of the forced authentication, not that of the original session. The “earliest time” of §4.2.4 and §4.2.4.2 counts from the start of the forced authentication in that response, not in later ones. Source: Maintainer’s decision.
 
 - **Reason**: an SP that forces authentication wants to know that it has just happened, and the time is the only sign of it in the response. §4.2.4.4 only rules out moving the time because of passive reuse, which an authentication with all the factors is not. The guide (§3.1, “Honour authentication age”) takes for granted that the SP judges freshness by that time and asks for a new authentication if it is old.
 - **Check**: with forced authentication, the time is not earlier than the sending of the request.
 - **Level**: §4.2.5 is a SHOULD. An earlier time is reported as departing from a recommendation, not as a breach, as in A-4.
+- **Later responses**: full MFA at T0. At T1, a forced authentication without a requested strength, with the password only: the response carries T1. At T2, a request for General MFA without forced authentication: the IdP reuses the session (§4.2.3.2) and the response carries T0, because the second factor dates from T0. T1 would make the MFA look more recent than it is. This is also a SHOULD.
 
 ### A-4
 
@@ -918,6 +919,10 @@ case and the maintainer decides.
 **Consequence**: They differ when the forced request names no strength: under the first reading nothing in the profile requires more than one factor.
 
 **Entries**: R-4.2.5-b, R-4.2.5-c
+
+**Decision** (2026-12-23): Reading 1 if the forced request names a strength: the required factors are those of that strength. Reading 2 if it names none: the policy of the IdP decides, as it would without the profile, and the suite does not judge how many factors it asked for. **Not decided**, and not judged by the suite for now: a forced request without a strength that the IdP answers with an identifier of the profile after asking for a single factor. Source: Maintainer’s decision.
+
+- **Reason**: an SP that does not ask for MFA should not cause behaviour that the user does not expect.
 
 ### A-6
 
